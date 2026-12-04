@@ -67,6 +67,12 @@ NN-topic/
 | 12 | **Refactoring** | `moved` blocks vs. Pulumi `aliases`. `import` blocks vs. `pulumi import` |
 | 13 | **Pulumi ESC / Automation API** | Only if Pulumi Cloud is acceptable — environments + secrets as a service. Automation API = IaC embedded in a program |
 
+### Bonus: AI race (+5 min, planned)
+
+Two agents build the same serverless stack (API Gateway → Lambda → EventBridge → Lambda → DynamoDB) on AWS, one
+with Terraform and one with Pulumi. They work in waves, and a dashboard on the beamer shows stage lights per wave.
+Kick-off after 01, reveal before the banner. Full plan: [`98-ai-race/PLAN.md`](98-ai-race/PLAN.md).
+
 ## OpenTofu "good to know" (verified, see [`docs/feature-claims.md`](docs/feature-claims.md))
 
 | Showcase | OpenTofu difference |
@@ -116,6 +122,7 @@ NN-topic/
 - [ ] Rehearsal on the speaker's laptop (`make reset-live prep check`, then a dry run with the live/ dirs)
 - [ ] Backup blocks 10–12 (offline-capable parts)
 - [ ] 07 cloud encryption (AWS KMS, Pulumi + OpenTofu). Written without AWS credentials, **not run yet**
+- [ ] 98 AI race: plan written ([`98-ai-race/PLAN.md`](98-ai-race/PLAN.md)), open decisions pending, nothing implemented
 - [ ] Phase 2: switch hello-world/state/secrets/backends to real AWS
   - [ ] 03 moved to an S3 bucket + console tag edit (local_file drift showed as "deleted", confusing). Written
     offline, **not run yet**: needs `terraform providers lock` (5 platforms) + `npm install` on the host, then a run against AWS
