@@ -157,14 +157,14 @@ cost per side.
 
 ## AWS access
 
-Use a dedicated sandbox account if possible. One region, decided below. All roles are
+Account `166107811437`, region `eu-central-1`. All roles are
 created by `98-ai-race/setup/` (Terraform, run once by the operator with admin rights).
 
 ### Agent roles: `race-agent-tf`, `race-agent-pulumi`
 
-One module, instantiated twice with `prefix`/`tag`. Credentials are short-lived and
-injected as env vars when the container starts. `MaxSessionDuration` is 2 h so a kick-off
-early in the talk is covered.
+One module, instantiated twice with `prefix`/`tag`. Credentials are short-lived:
+fetched per container via SSO device code, see [`AGENT-CREDENTIALS.md`](AGENT-CREDENTIALS.md).
+Role chaining caps the session at 1 h. The trust policy allows the operator's `AWSReservedSSO_*` role.
 
 | Service | Allowed | Scope |
 |---|---|---|
@@ -231,7 +231,8 @@ itself. Log in to SSO shortly before the talk.
 | When | Step |
 |---|---|
 | Day before | `race-prep` for both arenas. One full dress rehearsal on the beamer laptop. `race-nuke` |
-| T-30 min | SSO login, fetch the agent credentials, start the containers (still idle), start the observer, open the dashboard in a corner. Start the LocalStack fallback |
+| T-30 min | Start the containers (still idle), start the observer (host SSO login), open the dashboard in a corner. Start the LocalStack fallback |
+| T-15 min | Agent credentials per container ([`AGENT-CREDENTIALS.md`](AGENT-CREDENTIALS.md)). 1 h session, so no earlier |
 | In the talk | `race-start` (both agents + timers) |
 | Reveal | Dashboard timeline, `git diff` per arena, rehearsal stats |
 | After the talk | `race-nuke`: `terraform destroy` / `pulumi destroy` per arena, then a sweep that deletes anything left with prefix `race-` or tag `race`, then `race-reset` |
@@ -251,19 +252,25 @@ side.** Every spec change applies to both sides, and earlier runs are discarded 
 | Agent stuck in a fix loop (IAM propagation, missing invoke permission) | Kick off early. Hard timeout of 25 min. That would be a talking point in itself |
 | Agents ignore the waves | Explicit spec wording, `verify` gate. If needed, a hook that blocks the next apply |
 | Venue network / AWS hiccup | LocalStack run in parallel, recorded run |
-| Expired credentials mid-race | 2 h sessions, fetched at T-30 min |
+| Expired credentials mid-race | 1 h session fetched at T-15 min. If it expires: re-login and restart the agent, state is kept |
 | Agents interfere with each other | Name prefixes + tag ABAC in IAM, separate containers and state |
 | Leftover cost | Everything is serverless and on-demand. `race-nuke` sweep |
 | Unfair warm-up difference | `race-prep` + `verify 1` before the start on both sides |
 
+## Decisions
+
+| Question | Decision |
+|---|---|
+| AWS account / region | `166107811437`, `eu-central-1` (one account for setup, agents and observer) |
+| Agent model | Opus 5.5, effort `medium`, same on both sides |
+| Where it runs | Speaker's host, two agent-factory containers under Podman |
+| API Gateway ABAC | Verify in `166107811437` during step 3 |
+| Agent credentials | SSO device-code login per container, export the restricted `race-agent-*` role credentials into the shell, then log out and delete `~/.aws` before Claude starts. No IAM user, nothing in the worktree. 1 h session (role chaining). Guide: [`AGENT-CREDENTIALS.md`](AGENT-CREDENTIALS.md) |
+
 ## Open decisions
 
-- [ ] AWS account (dedicated sandbox?) and region
-- [ ] Model and effort level for the agents
-- [ ] Agenda: +5 min fits in 45 min only if a core showcase gets shorter or Q&A shrinks
-- [ ] API Gateway v2 ABAC: verify the tag conditions, or accept shared `/apis/*`
-- [ ] How agent-factory passes env vars/credentials and a working dir to `af run` (`race-start` depends on it)
-- [ ] Where the two containers run on the day (speaker laptop vs. a separate machine)
+- [ ] Agenda: +5 min fits in 45 min only if a core showcase gets shorter or Q&A shrinks (TBD)
+- [ ] How agent-factory passes env vars to `af run` (`race-start` depends on it)
 
 ## Implementation steps
 
