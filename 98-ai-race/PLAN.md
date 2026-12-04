@@ -20,6 +20,8 @@ on, so a slow run costs no stage time. Kicking off early removes the timing risk
 run takes 4–7 min, but a bad run can take 10+.
 
 Fallback ladder: live AWS run → LocalStack run started at the same time (`tflocal`, `pulumilocal`) → recorded run.
+Caveat: API Gateway v2 (HTTP APIs) is, to our knowledge, a LocalStack **Pro** feature. Without Pro, the
+LocalStack fallback only reaches wave 3 → verify before relying on it, otherwise the recorded run is the fallback.
 
 ## Target architecture
 
@@ -270,7 +272,10 @@ side.** Every spec change applies to both sides, and earlier runs are discarded 
 ## Open decisions
 
 - [ ] Agenda: +5 min fits in 45 min only if a core showcase gets shorter or Q&A shrinks (TBD)
-- [ ] How agent-factory passes env vars to `af run` (`race-start` depends on it)
+- [ ] Starting the agents: `af run` can't pass env vars, so credentials are set by hand in each container
+      ([`AGENT-CREDENTIALS.md`](AGENT-CREDENTIALS.md)) and Claude is started by hand in both at the same moment.
+      `race-start` then only starts the dashboard timers (key `s`). Confirm
+- [ ] LocalStack edition (Pro needed for API Gateway v2?)
 
 ## Implementation steps
 
@@ -281,3 +286,17 @@ side.** Every spec change applies to both sides, and earlier runs are discarded 
 5. Scripts: `race-prep`, `race-start`, `race-reset`, `race-nuke`
 6. `SPEC.md` final wording, then the rehearsal series, then tune both sides equally
 7. LocalStack variant of the arenas + checks (endpoint override)
+
+## Status (2026-12-04)
+
+- [x] `CONTRACT.md` (interfaces), `SPEC.md` (template, first draft)
+- [x] Step 1: `app/` Lambdas, `checks/` + `verify`, `scripts/sync-src.sh`. `npm test`: 19/19 (mocked SDK)
+- [~] Step 2: arenas + reference solutions written
+  - Pulumi: `tsc` ok, offline `pulumi preview` (dummy credentials, `aws:skip*`) → 18 to create
+  - Terraform: `fmt` + `tflint` ok. **`init`/`validate`/`plan` not run**: the egress proxy blocks
+    `registry.terraform.io`, `releases.hashicorp.com` (also `registry.opentofu.org`, `api.pulumi.com`).
+    The aws lock entry has only the darwin_arm64 hash → re-lock for 5 platforms once reachable
+- [ ] Step 3: `setup/` IAM (needs real AWS)
+- [~] Step 4: observer + SPA, verified in `--simulate` via curl. **Not seen on a screen yet** (no browser in the sandbox)
+- [ ] Step 5: `race-prep`, `race-start`, `race-reset`, `race-nuke` (+ strip `reference/` from the race worktree)
+- [ ] Not tested against LocalStack (not running) or AWS

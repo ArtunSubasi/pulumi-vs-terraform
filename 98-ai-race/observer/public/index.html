@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI race</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="race" class="race">
+  <!-- columns are built by app.js from the side template -->
+</main>
+
+<section id="timeline" class="timeline" hidden aria-label="Wave timeline">
+  <div id="tl-grid" class="tl-grid"></div>
+</section>
+
+<footer id="hint" class="hint" hidden>
+  <span><kbd>s</kbd> start</span>
+  <span><kbd>d</kbd> debug</span>
+  <span><kbd>t</kbd> timeline</span>
+  <span><kbd>r</kbd><kbd>r</kbd> reset</span>
+  <span id="mode"></span>
+</footer>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<div id="offline" class="offline" hidden>observer offline</div>
+
+<template id="side-tpl">
+  <section class="side">
+    <header class="head">
+      <h1 class="name"><span class="label"></span> <span class="trophy" hidden aria-label="first">🏆</span></h1>
+      <div class="timer">00:00</div>
+      <div class="state"></div>
+    </header>
+    <ol class="lights"></ol>
+    <ol class="debug"></ol>
+  </section>
+</template>
+
+<template id="light-tpl">
+  <li class="light pending">
+    <span class="disc" aria-hidden="true"><span class="mark"></span></span>
+    <span class="lbl"></span>
+  </li>
+</template>
+
+<script src="app.js"></script>
+</body>
+</html>

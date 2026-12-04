@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs the race checks for waves 1..N against the race-tf- resources: ./verify 3
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec node "$here/../../checks/verify.mjs" --prefix race-tf- "$@"

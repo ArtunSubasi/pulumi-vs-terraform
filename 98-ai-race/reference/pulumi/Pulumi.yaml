@@ -1,0 +1,16 @@
+name: race
+description: 98 AI race - Pulumi reference solution
+runtime:
+  name: nodejs
+  options:
+    packagemanager: npm
+# State lives next to the code (local file backend).
+backend:
+  url: file://./.pulumi-state
+# Provider settings for every stack of this project: region and default tags.
+config:
+  aws:region: eu-central-1
+  aws:defaultTags:
+    value:
+      tags:
+        race: pulumi

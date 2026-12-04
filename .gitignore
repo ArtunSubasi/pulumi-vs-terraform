@@ -33,3 +33,7 @@ out/
 
 # Offline cache built by scripts/prep.sh (provider mirror, CLI config)
 .cache/
+
+# 98 AI race: Lambda code copied into arenas/reference by scripts/sync-src.sh
+98-ai-race/arena/*/src/
+98-ai-race/reference/*/src/

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs the race checks for waves 1..N with this side's prefix. Usage: ./verify <wave>
+exec node "$(cd "$(dirname "$0")" && pwd -P)/../../checks/verify.mjs" --prefix race-pulumi- "$@"
