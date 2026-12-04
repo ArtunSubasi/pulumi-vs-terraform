@@ -141,18 +141,26 @@ Two agent-factory containers, one per tool, each with its own worktree and arena
   `TMPDIR=/tmp` (sandbox FIFO quirk, see the root `PLAN.md` handover notes).
 - Both: region configured and `./verify 1` runs (proves credentials and egress).
 
-**Agent run (`race-start`):** headless Claude Code in each container, started at the same moment:
+**Isolation:** the agents never work in the repo worktree (the reference solutions are in its
+history). `race-prep <tf|pulumi>` builds `/workspace/.race/<tool>/` (git-ignored) with its own
+`git init` and a "scaffold" commit: checks + deps, the arena scaffold, `src/`, the rendered
+`SPEC.md`. At the reveal, `race-stats` shows the agent's diff against that commit.
+
+**Agent run (`race-agent <tf|pulumi>`, by hand in each container):** interactive Claude Code
+(the TUI is what the audience glimpses) in the arena dir:
 
 ```bash
-claude -p "$(cat SPEC.md)" --model <same model> --output-format stream-json \
-  --permission-mode bypassPermissions > run.jsonl
+claude --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions \
+  --settings '{"effortLevel":"medium","skipDangerousModePermissionPrompt":true}' \
+  --name race-<side> "Read SPEC.md in this directory and carry it out."
 ```
 
-Same model, same Claude Code version and same spec on both sides. Bypassing permission
-prompts is acceptable only because the container, the egress proxy and the IAM boundary are
-the guardrails. `race-start` then calls `POST /start` on the observer to start both timers.
-Optional stretch goal: the observer tails `run.jsonl` to show the number of turns and the
-cost per side.
+Same model, effort, Claude Code version and spec on both sides. Bypassing permission prompts
+is acceptable only because the container, the egress proxy and the IAM boundary are the
+guardrails. `race-start` (host) starts the dashboard timers; press Enter on both
+`race-agent` commands at the same moment. Not sealed: `~/.claude/CLAUDE.md` of the sandbox is
+loaded on both sides alike, and the agent could still `cat` files outside its dir (SPEC rule
+only).
 
 **Egress:** the AWS API endpoints are already on the allowlist. Still to check:
 `*.execute-api.<region>.amazonaws.com` (needed by `verify 4/5`). Request it if it's blocked.
@@ -175,13 +183,14 @@ Role chaining caps the session at 1 h. The trust policy allows the operator's `A
 | Lambda | `*` | `function:<p>*` |
 | CloudWatch Logs | create/describe/put/delete | `log-group:/aws/lambda/<p>*` |
 | API Gateway v2 | create with `aws:RequestTag/race = <tag>`, everything else with `aws:ResourceTag/race = <tag>` | API ids are random, so scoping uses tags. **Verify** that ABAC covers every action the providers call; if not, accept that both agents share `/apis/*` |
-| IAM | `CreateRole`, `Put/Attach/Detach/DeleteRolePolicy`, `DeleteRole`, `TagRole`, `Get*`, `List*` | `role/<p>*`, `CreateRole` only with `iam:PermissionsBoundary = race-boundary` |
+| IAM | `CreateRole`, `PutRolePermissionsBoundary`, `PutRolePolicy`, `AttachRolePolicy` only with `iam:PermissionsBoundary = <p>boundary`; delete/update/tag on own roles; reads | `role/<p>*` |
 | IAM | `PassRole` | `role/<p>*`, `iam:PassedToService = lambda.amazonaws.com` |
-| Deny | `Put/DeleteRolePermissionsBoundary`, any action outside the region (`aws:RequestedRegion`, IAM excluded) | |
+| Deny | `DeleteRolePermissionsBoundary`, changes to the boundary policies and to `race-agent-*`/`race-observer`, any action outside the region (`aws:RequestedRegion`, IAM/STS excluded) | |
 
-**Permissions boundary `race-boundary`** (the ceiling for the Lambda roles the agents
-create): Logs on `/aws/lambda/race-*`, DynamoDB item actions on `table/race-*`,
-`events:PutEvents` on `event-bus/race-*`. Nothing else.
+**Permissions boundary `<p>boundary`, one per side** (the ceiling for the Lambda roles that
+side's agent creates): Logs on `/aws/lambda/<p>*`, DynamoDB item actions on `table/<p>*`,
+`events:PutEvents` on `event-bus/<p>*`. Nothing else. Full policies and the step-3 test plan:
+[`setup/README.md`](setup/README.md).
 
 ### Observer role: `race-observer`
 
@@ -289,14 +298,20 @@ side.** Every spec change applies to both sides, and earlier runs are discarded 
 
 ## Status (2026-12-04)
 
-- [x] `CONTRACT.md` (interfaces), `SPEC.md` (template, first draft)
+- [x] `CONTRACT.md` (interfaces), `SPEC.md` (template)
 - [x] Step 1: `app/` Lambdas, `checks/` + `verify`, `scripts/sync-src.sh`. `npm test`: 19/19 (mocked SDK)
 - [~] Step 2: arenas + reference solutions written
   - Pulumi: `tsc` ok, offline `pulumi preview` (dummy credentials, `aws:skip*`) → 18 to create
   - Terraform: `fmt` + `tflint` ok. **`init`/`validate`/`plan` not run**: the egress proxy blocks
-    `registry.terraform.io`, `releases.hashicorp.com` (also `registry.opentofu.org`, `api.pulumi.com`).
-    The aws lock entry has only the darwin_arm64 hash → re-lock for 5 platforms once reachable
-- [ ] Step 3: `setup/` IAM (needs real AWS)
-- [~] Step 4: observer + SPA, verified in `--simulate` via curl. **Not seen on a screen yet** (no browser in the sandbox)
-- [ ] Step 5: `race-prep`, `race-start`, `race-reset`, `race-nuke` (+ strip `reference/` from the race worktree)
+    `registry.terraform.io`, `releases.hashicorp.com` (also `registry.opentofu.org`, `api.pulumi.com`),
+    and the offline mirror has aws 6.71.0 only for darwin_arm64. The aws lock entry has only the
+    darwin_arm64 hash → re-lock for 5 platforms once reachable
+- [~] Step 3: `setup/` written (one boundary per side, agent roles, observer role, step-3 test plan in
+  its README). `fmt` + `tflint` ok, `validate` pending (same registry block). API Gateway ABAC
+  unverified → `apigateway_abac = strict | api-only | off`
+- [~] Step 4: observer + SPA, verified in `--simulate` via curl. **Not seen on a screen yet**
+- [x] Step 5: `race-prep`, `race-agent`, `race-start`, `race-nuke` (`--dry-run`), `race-reset`, `race-stats`.
+  Verified without AWS (Pulumi run dir built, isolation, nuke dry-run with a stubbed `aws`)
 - [ ] Not tested against LocalStack (not running) or AWS
+- Known: `.cache/cli.tfrc` holds a macOS host path, so the 01–08 offline mirror doesn't work inside
+  the container (`race-prep` writes its own tfrc)

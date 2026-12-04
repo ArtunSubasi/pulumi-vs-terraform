@@ -4,7 +4,7 @@ import * as pulumi from "@pulumi/pulumi";
 import * as aws from "@pulumi/aws";
 
 const prefix = "race-pulumi-";
-const boundaryArn = "arn:aws:iam::166107811437:policy/race-boundary";
+const boundaryArn = "arn:aws:iam::166107811437:policy/race-pulumi-boundary";
 
 // ---------------------------------------------------------------------------
 // Wave 1: Table

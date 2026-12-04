@@ -37,3 +37,6 @@ out/
 # 98 AI race: Lambda code copied into arenas/reference by scripts/sync-src.sh
 98-ai-race/arena/*/src/
 98-ai-race/reference/*/src/
+
+# 98 AI race: standalone run dirs built by 98-ai-race/scripts/race-prep (own git repos)
+/.race/

@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# race-start [--reset]   (on the host) Starts or resets the observer's race timers. See --help.
+set -euo pipefail
+
+OBSERVER_URL="${OBSERVER_URL:-http://127.0.0.1:8787}"
+
+usage() {
+  cat <<EOF
+Usage: race-start [--reset]
+
+Run on the host, where the observer runs (OBSERVER_URL, default http://127.0.0.1:8787).
+
+  race-start           POST /start: starts both timers and the checks (no-op if already started)
+  race-start --reset   POST /reset: clears all observer state (lights, timers)
+EOF
+}
+
+action=start
+case "${1:-}" in
+  "") ;;
+  -h|--help) usage; exit 0 ;;
+  --reset) action=reset ;;
+  *) echo "error: unknown argument '$1' (see --help)" >&2; exit 1 ;;
+esac
+[ $# -le 1 ] || { echo "error: too many arguments" >&2; exit 1; }
+
+code=$(curl -sS --noproxy 127.0.0.1,localhost -o /dev/null -w '%{http_code}' --max-time 5 -X POST "$OBSERVER_URL/$action") || {
+  echo "error: observer not reachable at $OBSERVER_URL (start it: node observer/server.mjs)" >&2; exit 1; }
+[ "$code" = 204 ] || { echo "error: POST $OBSERVER_URL/$action returned HTTP $code" >&2; exit 1; }
+
+if [ "$action" = reset ]; then
+  echo "Observer reset ($OBSERVER_URL)."
+else
+  echo "Race started on the observer at $(date +%H:%M:%S) ($OBSERVER_URL)."
+  echo
+  echo ">>> Now press Enter on BOTH prepared 'race-agent tf' / 'race-agent pulumi' commands at the same moment. <<<"
+fi

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# race-reset <tf|pulumi> [--skip-preflight]   race-nuke + race-prep --force, for rehearsal loops.
+set -euo pipefail
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+
+usage() {
+  cat <<EOF
+Usage: race-reset <tf|pulumi> [--skip-preflight]
+
+Rehearsal loop: race-nuke <side> (tool destroy + AWS sweep), then race-prep <side> --force
+(rebuilds the run dir from scratch, including the preflight).
+Stops if the nuke reports failures, so nothing is orphaned by the rebuild.
+Needs the same environment as both (agent credentials; PULUMI_CONFIG_PASSPHRASE for Pulumi).
+EOF
+}
+
+tool_arg=""; extra=()
+for a in "$@"; do
+  case "$a" in
+    -h|--help) usage; exit 0 ;;
+    --skip-preflight) extra+=("$a") ;;
+    -*) echo "error: unknown option $a (see --help)" >&2; exit 1 ;;
+    *) [ -z "$tool_arg" ] || { echo "error: only one tool allowed" >&2; exit 1; }; tool_arg="$a" ;;
+  esac
+done
+case "$tool_arg" in
+  tf|terraform|pulumi) ;;
+  *) usage >&2; exit 1 ;;
+esac
+
+"$here/race-nuke" "$tool_arg" || { echo "error: race-nuke failed; not rebuilding (rerun race-reset)" >&2; exit 1; }
+echo
+exec "$here/race-prep" "$tool_arg" --force "${extra[@]}"

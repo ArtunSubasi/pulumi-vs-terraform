@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# race-stats <tf|pulumi>   What the agent wrote, compared to the scaffold commit. For the reveal.
+set -euo pipefail
+# shellcheck source=race-lib.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/race-lib.sh"
+
+usage() {
+  cat <<EOF
+Usage: race-stats <tf|pulumi>
+
+In .race/<side>/: git diff --stat against the "scaffold" commit (new files included,
+build output and state ignored), plus the lines of IaC the agent wrote
+(added lines in *.tf / *.ts, blank lines and comments not counted).
+Doesn't touch the run dir's git index. Show the code itself with:
+  git -C .race/<side> diff          (and git -C .race/<side> status for new files)
+EOF
+}
+
+case "${1:-}" in
+  -h|--help) usage; exit 0 ;;
+  "") usage >&2; exit 1 ;;
+esac
+race_tool "$1"
+[ -d "$RUN_DIR/.git" ] || die "$RUN_DIR is not a run dir (race-prep $SIDE first)"
+
+# Stage everything in a throwaway index, so new files show up without touching the real one.
+idx=$(mktemp); trap 'rm -f "$idx"' EXIT
+cp "$RUN_DIR/.git/index" "$idx"
+g() { GIT_INDEX_FILE="$idx" git -C "$RUN_DIR" "$@"; }
+g add -A
+
+log "$TOOL_LABEL: changes since the scaffold"
+g diff --cached --stat HEAD -- . || true
+
+case "$TOOL" in terraform) pat='\.tf$' ;; pulumi) pat='\.ts$' ;; esac
+loc=$(g diff --cached HEAD -U0 --no-color -- . |
+  awk -v pat="$pat" '
+    /^\+\+\+ / { f = substr($0, 7); keep = (f ~ pat && f !~ /node_modules/); next }
+    keep && /^\+/ {
+      l = substr($0, 2); sub(/^[[:space:]]+/, "", l)
+      if (l == "" || l ~ /^(#|\/\/|\/\*|\*)/) next
+      n++
+    }
+    END { print n + 0 }')
+files=$(g diff --cached --name-only HEAD -- . | grep -cE "$pat" || true)
+echo
+printf '%sIaC written:%s %s lines of code in %s %s file(s) (excl. blank lines and comments)\n' \
+  "$_c_bld" "$_c_off" "$loc" "$files" "$( [ "$TOOL" = terraform ] && echo .tf || echo .ts )"
+if [ -f "$RUN_DIR/.agent-started" ]; then
+  read -r iso _ < "$RUN_DIR/.agent-started"; echo "Agent started: $iso"
+fi

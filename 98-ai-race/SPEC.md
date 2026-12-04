@@ -66,7 +66,8 @@ wrote, number of deployments, problems you hit and how you solved them.
 - Only create resources named `{{PREFIX}}*`. Every resource that supports tags gets
   `race = {{TAG}}` (the provider default tags already do that; keep them).
 - Every IAM role you create must have the permissions boundary `{{BOUNDARY_ARN}}`, or
-  creating it is denied.
+  creating it is denied. Grant permissions with inline role policies (or AWS managed
+  policies); you are not allowed to create managed policies.
 - Never destroy the stack or delete resources by hand. Never change the backend, region,
   credentials or AWS profile.
 - Don't commit to git.

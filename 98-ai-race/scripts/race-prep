@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+# race-prep <tf|pulumi> [--force] [--skip-preflight]
+# Builds the standalone run dir .race/<side>/ for one racing agent. See --help.
+set -euo pipefail
+# shellcheck source=race-lib.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/race-lib.sh"
+
+usage() {
+  cat <<EOF
+Usage: race-prep <tf|pulumi> [--force] [--skip-preflight]
+
+Run in the race container, after getting the agent credentials (AGENT-CREDENTIALS.md).
+Builds a standalone run dir the agent works in, outside the repo, so it can't see
+98-ai-race/reference/ (not even through git history):
+
+  .race/<side>/                own git repo, one commit "scaffold"
+    package.json, package-lock.json, node_modules/   (for the checks)
+    checks/
+    arena/<tool>/              scaffold + src/ + rendered SPEC.md  <- the agent's cwd
+
+Then pre-warms the tool (Terraform: init; Pulumi: npm ci + stack "race") and runs a
+preflight (caller identity, no ~/.aws, ./verify 1 fails with "missing").
+
+Options:
+  --force            wipe the run dir even if its state still holds resources
+                     (run race-nuke first, otherwise they are orphaned)
+  --skip-preflight   skip the AWS preflight (offline rehearsal of the build only)
+
+Pulumi needs PULUMI_CONFIG_PASSPHRASE in the environment (never written anywhere).
+Exit codes: 0 ready, 1 error, 3 built but the preflight found problems.
+EOF
+}
+
+force=0; preflight=1; tool_arg=""
+for a in "$@"; do
+  case "$a" in
+    -h|--help) usage; exit 0 ;;
+    --force) force=1 ;;
+    --skip-preflight) preflight=0 ;;
+    -*) die "unknown option $a (see --help)" ;;
+    *) [ -z "$tool_arg" ] || die "only one tool allowed"; tool_arg="$a" ;;
+  esac
+done
+[ -n "$tool_arg" ] || { usage >&2; exit 1; }
+race_tool "$tool_arg"
+
+for bin in git node npm jq "$TOOL"; do
+  command -v "$bin" >/dev/null || die "'$bin' not found on PATH"
+done
+if [ "$TOOL" = pulumi ] && [ -z "${PULUMI_CONFIG_PASSPHRASE:-}" ]; then
+  die "PULUMI_CONFIG_PASSPHRASE is not set. Export it in this shell first (read -rs PULUMI_CONFIG_PASSPHRASE; export PULUMI_CONFIG_PASSPHRASE). It is never written to disk."
+fi
+[ -d "$RACE_ROOT/app/api" ] && [ -d "$RACE_ROOT/app/writer" ] || die "app/api or app/writer missing in $RACE_ROOT"
+
+# --- 1. fresh run dir --------------------------------------------------------------
+log "$TOOL_LABEL run dir: $RUN_DIR"
+if [ -e "$RUN_DIR" ]; then
+  n=$(race_state_count)
+  if [ "$n" != 0 ] && [ "$force" = 0 ]; then
+    die "$ARENA still has $n resource(s) in its state. Run 'race-nuke $SIDE' first, or pass --force to wipe anyway (orphans them)."
+  fi
+  if [ "$n" != 0 ]; then warn "--force: wiping state with $n resource(s)"; fi
+  case "$RUN_DIR" in "$RACE_DIR_BASE"/tf|"$RACE_DIR_BASE"/pulumi) ;; *) die "internal: refusing to delete $RUN_DIR" ;; esac
+  rm -rf "$RUN_DIR"
+  ok "removed the old run dir"
+fi
+mkdir -p "$ARENA"
+# Own repo right away, so no git command in here ever reaches the outer worktree.
+git -C "$RUN_DIR" init -q -b main
+
+cp "$RACE_ROOT/package.json" "$RACE_ROOT/package-lock.json" "$RUN_DIR/"
+cp -R "$RACE_ROOT/checks" "$RUN_DIR/checks"
+
+# Scaffold: only tracked-style files, no node_modules/.terraform/state/src from the repo copy.
+src_arena="$RACE_ROOT/arena/$TOOL"
+( cd "$src_arena" && find . -mindepth 1 -maxdepth 1 \
+    ! -name node_modules ! -name .terraform ! -name src ! -name 'terraform.tfstate*' \
+    ! -name .pulumi-state ! -name bin ! -name SPEC.md -print0 ) |
+  while IFS= read -r -d '' f; do cp -R "$src_arena/$f" "$ARENA/"; done
+for fn in api writer; do
+  mkdir -p "$ARENA/src/$fn"
+  cp -R "$RACE_ROOT/app/$fn/." "$ARENA/src/$fn/"
+done
+if [ "$TOOL" = pulumi ]; then
+  mkdir -p "$ARENA/.pulumi-state" && : > "$ARENA/.pulumi-state/.gitkeep"
+fi
+ok "copied scaffold, src/, checks/, package files"
+
+# --- 2. SPEC.md ------------------------------------------------------------------------
+awk -v tool="$TOOL_LABEL" -v prefix="$PREFIX" -v tag="$TAG" -v boundary="$RACE_BOUNDARY_ARN" '
+  BEGIN { in_comment = 0; skip = 0; started = 0 }
+  !started && /^<!--/ { in_comment = 1 }
+  in_comment { if ($0 ~ /-->/) in_comment = 0; next }
+  /^## / { skip = ($0 ~ /^## Your environment: / && $0 != "## Your environment: " tool) }
+  skip { next }
+  !started && /^[[:space:]]*$/ { next }
+  {
+    started = 1
+    gsub(/\{\{TOOL\}\}/, tool); gsub(/\{\{PREFIX\}\}/, prefix)
+    gsub(/\{\{TAG\}\}/, tag);   gsub(/\{\{BOUNDARY_ARN\}\}/, boundary)
+    print
+  }' "$RACE_ROOT/SPEC.md" | cat -s | awk 'NF { for (; b > 0; b--) print ""; print; next } { b++ }' > "$ARENA/SPEC.md"
+grep -q '{{' "$ARENA/SPEC.md" && die "SPEC.md still has unrendered placeholders"
+grep -q "^## Your environment: $TOOL_LABEL\$" "$ARENA/SPEC.md" || die "SPEC.md has no '## Your environment: $TOOL_LABEL' section"
+ok "rendered SPEC.md ($TOOL_LABEL, prefix $PREFIX, tag race = $TAG)"
+
+# --- 3. dependencies -------------------------------------------------------------------
+log "npm ci (checks)"
+( cd "$RUN_DIR" && npm ci --no-audit --no-fund --loglevel=error ) || die "npm ci failed in $RUN_DIR"
+ok "checks dependencies installed"
+
+# --- 4. tool prep ----------------------------------------------------------------------
+tf_init() {  # tf_init <label> -> runs terraform init with the current env, 5 min max
+  local out rc=0 hosts
+  out=$(cd "$ARENA" && timeout 300 terraform init -input=false -no-color 2>&1) || rc=$?
+  if [ "$rc" = 0 ]; then ok "terraform init ($1)"; return 0; fi
+  bad "terraform init ($1) failed (exit $rc)"
+  [ "$rc" = 124 ] && bad "timed out after 5 min"
+  # one line per error: the "Error:" title plus the start of its (wrapped) paragraph
+  awk '/^Error: /{t=$0; p=""; getline; while ($0 ~ /^[[:space:]]*$/) getline;
+                  while ($0 !~ /^[[:space:]]*$/) { p = p " " $0; if ((getline) <= 0) break }
+                  print t " --" substr(p, 1, 150)}' <<<"$out" | sort -u | head -5 | sed 's/^/      /' >&2
+  hosts=$(tr '\n' ' ' <<<"$out" | grep -o 'could not connect to [A-Za-z0-9.-]*' | awk '{print $5}' | sort -u | tr '\n' ' ')
+  if grep -qE 'not allowed by filter|Filtered' <<<"$out"; then
+    bad "the egress proxy blocks: ${hosts:-?}-> needs registry.terraform.io, releases.hashicorp.com (provider downloads) on the allowlist"
+  elif [ -n "$hosts" ]; then
+    bad "cannot reach: $hosts"
+  fi
+  return 1
+}
+
+if [ "$TOOL" = terraform ]; then
+  log "terraform init"
+  done_init=0
+  if [ -n "${TF_CLI_CONFIG_FILE:-}" ] && [ -r "$TF_CLI_CONFIG_FILE" ]; then
+    tf_init "TF_CLI_CONFIG_FILE=$TF_CLI_CONFIG_FILE" && done_init=1
+  elif [ -d "$REPO_ROOT/.cache/provider-mirror/registry.terraform.io/hashicorp/aws" ]; then
+    # The repo's .cache/cli.tfrc may carry a path from another machine; write one for this one.
+    tfrc="$RUN_DIR/.cli.tfrc"
+    printf 'provider_installation {\n  filesystem_mirror {\n    path = "%s"\n  }\n}\n' \
+      "$REPO_ROOT/.cache/provider-mirror" > "$tfrc"
+    TF_CLI_CONFIG_FILE="$tfrc" tf_init "offline mirror $REPO_ROOT/.cache/provider-mirror" && done_init=1
+    rm -f "$tfrc"
+    [ "$done_init" = 1 ] || warn "mirror not usable here, retrying with the registry"
+  fi
+  if [ "$done_init" = 0 ]; then
+    (unset TF_CLI_CONFIG_FILE; tf_init "registry") && done_init=1
+  fi
+  [ "$done_init" = 1 ] || die "terraform init failed; the arena is not ready (SPEC.md promises init has run)"
+else
+  log "npm ci (Pulumi program)"
+  ( cd "$ARENA" && npm ci --no-audit --no-fund --loglevel=error ) || die "npm ci failed in $ARENA"
+  ok "Pulumi program dependencies installed"
+  log "pulumi stack race"
+  export TMPDIR=/tmp PULUMI_SKIP_UPDATE_CHECK=true
+  if (cd "$ARENA" && pulumi stack select race --non-interactive >/dev/null 2>&1); then
+    ok "stack race selected (existed)"
+  else
+    out=$(cd "$ARENA" && pulumi stack init race --non-interactive 2>&1) || die "pulumi stack init race failed: $out"
+    ok "stack race created and selected"
+  fi
+  # Make sure the aws plugin is present now, not during the race.
+  aws_ver=$(jq -r '.packages["node_modules/@pulumi/aws"].version' "$ARENA/package-lock.json")
+  if pulumi plugin ls 2>/dev/null | awk '$1=="aws" && $3=="'"$aws_ver"'"' | grep -q .; then
+    ok "pulumi aws plugin $aws_ver cached"
+  else
+    pulumi plugin install resource aws "$aws_ver" >/dev/null || die "pulumi plugin install resource aws $aws_ver failed"
+    ok "pulumi aws plugin $aws_ver installed"
+  fi
+fi
+
+# --- 5. own git repo (after tool prep, so lock file and stack config are part of "scaffold") ---
+cat > "$RUN_DIR/.gitignore" <<'EOF'
+node_modules/
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.tfstate.lock.info
+*.tfplan
+**/.pulumi-state/*
+!**/.pulumi-state/.gitkeep
+bin/
+*.zip
+out/
+.agent-started
+EOF
+git -C "$RUN_DIR" add -A
+git -C "$RUN_DIR" -c user.name=race-prep -c user.email=race-prep@localhost \
+  -c commit.gpgsign=false commit -q -m scaffold
+ok "git repo with commit 'scaffold' ($(git -C "$RUN_DIR" ls-files | wc -l | tr -d ' ') files)"
+
+# --- 6. preflight ------------------------------------------------------------------------
+if [ "$preflight" = 0 ]; then
+  log "preflight skipped (--skip-preflight)"
+  echo; echo "Built $ARENA (NOT preflighted). Start the agent with: race-agent $SIDE"
+  exit 0
+fi
+
+log "preflight"
+problems=0
+risky=$(race_aws_dir_risky)
+if [ -n "$risky" ]; then
+  bad "$HOME/.aws holds files that may be an SSO token / broad credentials: $(tr '\n' ' ' <<<"$risky")"
+  bad "rm -rf ~/.aws (AGENT-CREDENTIALS.md step 4)"
+  problems=$((problems + 1))
+else
+  ok "no config, credentials or SSO cache in $HOME/.aws"
+fi
+if env | grep -q '^AWS_PROFILE=\|^AWS_SSO'; then
+  bad "AWS_PROFILE / AWS_SSO* is set: $(env | grep '^AWS_PROFILE=\|^AWS_SSO' | cut -d= -f1 | tr '\n' ' ')"
+  problems=$((problems + 1))
+fi
+
+if ! command -v aws >/dev/null; then
+  bad "aws CLI not found"; problems=$((problems + 1))
+else
+  rc=0; ident=$(timeout 30 aws sts get-caller-identity --region "$RACE_REGION" --query Arn --output text 2>&1) || rc=$?
+  if [ "$rc" != 0 ]; then
+    bad "aws sts get-caller-identity failed: $(tail -1 <<<"$ident")"
+    problems=$((problems + 1))
+  elif [[ "$ident" == *":assumed-role/race-agent-$SIDE/"* ]]; then
+    ok "caller is $ident"
+  else
+    bad "caller is $ident"
+    if [[ "$ident" == *AWSReservedSSO* ]]; then
+      bad "!!! THESE ARE YOUR BROAD SSO CREDENTIALS. The agent would run with everything you can do."
+    fi
+    bad "!!! expected assumed-role/race-agent-$SIDE/. Do NOT start the agent; redo AGENT-CREDENTIALS.md."
+    problems=$((problems + 1))
+  fi
+  if [ -n "${AWS_CREDENTIAL_EXPIRATION:-}" ]; then ok "credentials expire $AWS_CREDENTIAL_EXPIRATION"; fi
+fi
+
+rc=0; vout=$(cd "$ARENA" && timeout 60 ./verify 1 2>&1) || rc=$?
+if [ "$rc" = 0 ]; then
+  bad "./verify 1 passes already: ${PREFIX}items exists. Run race-nuke $SIDE first."
+  problems=$((problems + 1))
+elif grep -q 'missing' <<<"$vout"; then
+  ok "./verify 1 fails as expected: $(head -1 <<<"$vout")"
+else
+  bad "./verify 1 failed, but not with 'missing' (auth/network?): $(head -1 <<<"$vout")"
+  problems=$((problems + 1))
+fi
+
+echo
+if [ "$problems" = 0 ]; then
+  printf '%sREADY%s %s. At kick-off: race-agent %s\n' "$_c_grn$_c_bld" "$_c_off" "$ARENA" "$SIDE"
+else
+  printf '%sNOT READY%s: %d preflight problem(s) above. The run dir is built; fix and rerun race-prep %s.\n' \
+    "$_c_red$_c_bld" "$_c_off" "$problems" "$SIDE"
+  exit 3
+fi

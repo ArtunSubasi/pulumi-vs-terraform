@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# race-agent <tf|pulumi> [--print]
+# Starts the racing Claude Code session (interactive TUI) in the prepared arena. See --help.
+set -euo pipefail
+# shellcheck source=race-lib.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/race-lib.sh"
+
+RACE_MODEL="claude-opus-5-5"
+RACE_EFFORT="medium"
+RACE_PROMPT="Read SPEC.md in this directory and carry it out."
+
+usage() {
+  cat <<EOF
+Usage: race-agent <tf|pulumi> [--print]
+
+Run in the race container at kick-off, in the shell that holds the agent credentials,
+after race-prep. Type the command in both containers, then press Enter on both at the
+same moment (race-start on the host starts the dashboard timers).
+
+Starts Claude Code interactively in .race/<side>/arena/<tool>/ with:
+  model $RACE_MODEL, effort $RACE_EFFORT, permission prompts bypassed,
+  initial prompt "$RACE_PROMPT"
+Pulumi side: TMPDIR=/tmp (sandbox quirk: the Node language host needs FIFOs).
+
+  --print   only print the directory, environment and command; start nothing
+EOF
+}
+
+print_only=0; tool_arg=""
+for a in "$@"; do
+  case "$a" in
+    -h|--help) usage; exit 0 ;;
+    --print) print_only=1 ;;
+    -*) die "unknown option $a (see --help)" ;;
+    *) [ -z "$tool_arg" ] || die "only one tool allowed"; tool_arg="$a" ;;
+  esac
+done
+[ -n "$tool_arg" ] || { usage >&2; exit 1; }
+race_tool "$tool_arg"
+
+[ -f "$ARENA/SPEC.md" ] || die "$ARENA/SPEC.md missing. Run race-prep $SIDE first."
+command -v claude >/dev/null || die "claude not found on PATH"
+
+# Cheap last-second checks, no AWS calls (they would delay the start).
+risky=$(race_aws_dir_risky)
+[ -n "$risky" ] && warn "$HOME/.aws holds $(tr '\n' ' ' <<<"$risky"): broad SSO credentials may be reachable for the agent (rm -rf ~/.aws)"
+[ -z "${AWS_ACCESS_KEY_ID:-}" ] && warn "AWS_ACCESS_KEY_ID is not set: the agent has no AWS credentials"
+if [ "$TOOL" = pulumi ]; then
+  [ -z "${PULUMI_CONFIG_PASSPHRASE:-}" ] && die "PULUMI_CONFIG_PASSPHRASE is not set in this shell (SPEC.md promises it)"
+  export TMPDIR=/tmp
+fi
+export PULUMI_SKIP_UPDATE_CHECK=true
+
+# Folder trust: Claude Code shows a trust dialog unless the arena or a parent dir is trusted.
+trusted=0; d="$ARENA"
+while :; do
+  if jq -e --arg d "$d" '.projects[$d].hasTrustDialogAccepted == true' "$HOME/.claude.json" >/dev/null 2>&1; then trusted=1; break; fi
+  [ "$d" = / ] && break; d=$(dirname "$d")
+done
+[ "$trusted" = 1 ] || warn "no trusted parent folder in ~/.claude.json: Claude will show a trust dialog first (press Enter)"
+
+# --settings: effortLevel duplicates --effort (belt and braces); skipDangerousModePermissionPrompt
+# skips the one-time "bypass permissions" disclaimer dialog for this session only.
+settings="{\"effortLevel\":\"$RACE_EFFORT\",\"skipDangerousModePermissionPrompt\":true}"
+cmd=(claude --model "$RACE_MODEL" --effort "$RACE_EFFORT" --permission-mode bypassPermissions
+     --settings "$settings" --name "race-$SIDE" "$RACE_PROMPT")
+
+if [ "$print_only" = 1 ]; then
+  echo "cwd: $ARENA"
+  [ "$TOOL" = pulumi ] && echo "env: TMPDIR=/tmp"
+  printf 'cmd:'; printf ' %q' "${cmd[@]}"; echo
+  exit 0
+fi
+
+[ -t 0 ] && [ -t 1 ] || warn "not a terminal: Claude Code's interactive TUI needs one"
+
+cd "$ARENA"
+start_iso=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+start_ms=$(date +%s%3N)
+echo "$start_iso $start_ms" > "$RUN_DIR/.agent-started"
+printf '%s%s agent start: %s (%s, epoch ms %s)%s\n' "$_c_bld" "$TOOL_LABEL" "$(date +%H:%M:%S)" "$start_iso" "$start_ms" "$_c_off"
+exec "${cmd[@]}"

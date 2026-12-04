@@ -17,6 +17,9 @@ node observer/server.mjs --simulate --speed 10     # or SIMULATE=1 SPEED=10
 Open <http://127.0.0.1:8787/>. Env: `PORT` (default `8787`), `HOST` (default `127.0.0.1`).
 State changes (light green/red, finish, start, reset) are logged to stdout.
 
+Start and reset from the host shell instead of the keys: `scripts/race-start` and
+`scripts/race-start --reset` (target `OBSERVER_URL`, default `http://127.0.0.1:8787`).
+
 Checks run only after start, every 3 s, both sides in parallel and independently. If a
 side's previous check is still running, that side skips the tick. If `checks/checks.mjs`
 can't be loaded, every light shows the error and the import is retried on the next tick.

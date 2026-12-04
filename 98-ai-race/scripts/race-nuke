@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# race-nuke <tf|pulumi|all> [--dry-run]   Destroys everything one side created. See --help.
+set -euo pipefail
+# shellcheck source=race-lib.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/race-lib.sh"
+
+usage() {
+  cat <<EOF
+Usage: race-nuke <tf|pulumi|all> [--dry-run]
+
+Needs credentials of the side's agent role (race-agent-tf / race-agent-pulumi) or admin.
+Per side:
+  1. the tool's own destroy in .race/<side>/arena/<tool>, if its state has resources
+     (terraform destroy -auto-approve / pulumi destroy --yes, the latter needs
+     PULUMI_CONFIG_PASSPHRASE)
+  2. an AWS CLI sweep in $RACE_REGION of anything left whose name starts with exactly
+     race-tf- / race-pulumi-: HTTP APIs, rule targets -> rules -> event bus, Lambda
+     functions, log groups /aws/lambda/<prefix>*, DynamoDB tables, IAM role policies -> roles.
+
+  --dry-run   print the destroy and delete commands instead of running them
+              (the read-only list calls still run, so credentials are needed)
+EOF
+}
+
+dry=0; tool_arg=""
+for a in "$@"; do
+  case "$a" in
+    -h|--help) usage; exit 0 ;;
+    --dry-run) dry=1 ;;
+    -*) die "unknown option $a (see --help)" ;;
+    *) [ -z "$tool_arg" ] || die "only one target allowed"; tool_arg="$a" ;;
+  esac
+done
+[ -n "$tool_arg" ] || { usage >&2; exit 1; }
+case "$tool_arg" in
+  all) sides=(tf pulumi) ;;
+  tf|terraform|pulumi) sides=("$tool_arg") ;;
+  *) die "unknown target '$tool_arg' (expected tf, pulumi or all)" ;;
+esac
+command -v aws >/dev/null || die "aws CLI not found"
+command -v jq >/dev/null || die "jq not found"
+
+failures=0
+
+# run <cmd...>: runs (or, with --dry-run, prints) a mutating command; failures are counted, not fatal.
+# RUN_LOUD=1 keeps the command's stdout (tool destroys).
+run() {
+  if [ "$dry" = 1 ]; then printf '  [dry-run]'; printf ' %q' "$@"; echo; return 0; fi
+  printf '  $'; printf ' %q' "$@"; echo
+  if [ "${RUN_LOUD:-0}" = 1 ]; then "$@"; else "$@" >/dev/null; fi || { bad "failed: $*"; failures=$((failures + 1)); }
+}
+
+# guard <name>: true only if name starts with the exact side prefix (never empty).
+guard() {
+  [[ -n "$PREFIX" && "$PREFIX" =~ ^race-(tf|pulumi)-$ && "$1" == "$PREFIX"* && "$1" != "$PREFIX" ]] && return 0
+  [ -n "$1" ] && warn "skipping '$1': not a $PREFIX* name"
+  return 1
+}
+
+# list <aws args...>: read-only call, prints whitespace-separated names; failure = fatal for the side.
+list() { aws --region "$RACE_REGION" --output text "$@" | tr '\t' '\n' | grep -v '^None$' | grep -v '^$' || true; }
+
+tool_destroy() {
+  local n; n=$(race_state_count)
+  if [ ! -d "$ARENA" ]; then ok "no run dir $ARENA, skipping $TOOL destroy"; return; fi
+  if [ "$n" = 0 ]; then ok "no resources in the $TOOL state, skipping destroy"; return; fi
+  log "$TOOL destroy ($n resource(s) in state)"
+  if [ "$TOOL" = terraform ]; then
+    [ -d "$ARENA/.terraform" ] || { bad "no .terraform/ (init missing); relying on the sweep"; failures=$((failures + 1)); return; }
+    RUN_LOUD=1 run terraform -chdir="$ARENA" destroy -auto-approve -input=false
+  else
+    if [ -z "${PULUMI_CONFIG_PASSPHRASE:-}" ] && [ "$dry" = 0 ]; then
+      bad "PULUMI_CONFIG_PASSPHRASE not set: skipping pulumi destroy; relying on the sweep"
+      failures=$((failures + 1)); return
+    fi
+    RUN_LOUD=1 run env TMPDIR=/tmp PULUMI_SKIP_UPDATE_CHECK=true \
+      pulumi --cwd "$ARENA" destroy --yes --stack race --non-interactive
+  fi
+}
+
+sweep() {
+  local p="$PREFIX" id name bus rule ids pol
+  log "sweep $RACE_REGION for $p*"
+
+  # HTTP APIs (name -> id)
+  while read -r id name; do
+    [ -n "${id:-}" ] || continue
+    guard "$name" && run aws --region "$RACE_REGION" apigatewayv2 delete-api --api-id "$id"
+  done < <(aws --region "$RACE_REGION" --output text apigatewayv2 get-apis \
+             --query "Items[?starts_with(Name, '$p')].[ApiId, Name]")
+
+  # Rules (targets first) on the default bus and on every prefixed bus, then the buses.
+  local buses=(default)
+  while read -r bus; do guard "$bus" && buses+=("$bus"); done < <(list events list-event-buses --name-prefix "$p" --query 'EventBuses[].Name')
+  for bus in "${buses[@]}"; do
+    while read -r rule; do
+      guard "$rule" || continue
+      ids=$(list events list-targets-by-rule --event-bus-name "$bus" --rule "$rule" --query 'Targets[].Id' | tr '\n' ' ')
+      # shellcheck disable=SC2086  # ids is a space-separated list on purpose
+      [ -n "${ids// /}" ] && run aws --region "$RACE_REGION" events remove-targets --event-bus-name "$bus" --rule "$rule" --ids $ids
+      run aws --region "$RACE_REGION" events delete-rule --event-bus-name "$bus" --name "$rule"
+    done < <(list events list-rules --event-bus-name "$bus" --name-prefix "$p" --query 'Rules[].Name')
+    [ "$bus" = default ] || run aws --region "$RACE_REGION" events delete-event-bus --name "$bus"
+  done
+
+  # Lambda functions
+  while read -r name; do
+    guard "$name" && run aws --region "$RACE_REGION" lambda delete-function --function-name "$name"
+  done < <(list lambda list-functions --query "Functions[?starts_with(FunctionName, '$p')].FunctionName")
+
+  # Log groups /aws/lambda/<prefix>*
+  while read -r name; do
+    [[ "$name" == "/aws/lambda/$p"* && "$name" != "/aws/lambda/$p" ]] || { [ -n "$name" ] && warn "skipping log group '$name'"; continue; }
+    run aws --region "$RACE_REGION" logs delete-log-group --log-group-name "$name"
+  done < <(list logs describe-log-groups --log-group-name-prefix "/aws/lambda/$p" --query 'logGroups[].logGroupName')
+
+  # DynamoDB tables
+  while read -r name; do
+    guard "$name" && run aws --region "$RACE_REGION" dynamodb delete-table --table-name "$name"
+  done < <(list dynamodb list-tables --query "TableNames[?starts_with(@, '$p')]")
+
+  # IAM roles: inline policies, attached policies, then the role
+  while read -r name; do
+    guard "$name" || continue
+    while read -r pol; do
+      run aws iam delete-role-policy --role-name "$name" --policy-name "$pol"
+    done < <(list iam list-role-policies --role-name "$name" --query 'PolicyNames[]')
+    while read -r pol; do
+      run aws iam detach-role-policy --role-name "$name" --policy-arn "$pol"
+    done < <(list iam list-attached-role-policies --role-name "$name" --query 'AttachedPolicies[].PolicyArn')
+    run aws iam delete-role --role-name "$name"
+  done < <(list iam list-roles --query "Roles[?starts_with(RoleName, '$p')].RoleName")
+}
+
+if [ "$dry" = 1 ]; then log "DRY RUN: nothing is changed"; fi
+ident=$(timeout 30 aws sts get-caller-identity --query Arn --output text 2>&1) || die "no usable AWS credentials: $(tail -1 <<<"$ident")"
+log "acting as $ident"
+for s in "${sides[@]}"; do
+  race_tool "$s"
+  echo; log "$TOOL_LABEL side (prefix $PREFIX)"
+  tool_destroy
+  sweep
+done
+
+echo
+if [ "$failures" = 0 ]; then
+  if [ "$dry" = 1 ]; then ok "race-nuke dry run done"; else ok "race-nuke done"; fi
+else
+  bad "race-nuke finished with $failures failure(s); rerun it (deletes can need a retry, e.g. a role still in use)"
+  exit 1
+fi

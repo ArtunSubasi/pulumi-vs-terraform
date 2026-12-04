@@ -28,7 +28,7 @@ code. Background: [`PLAN.md`](PLAN.md).
 | Prefix `<p>` | `race-tf-` | `race-pulumi-` |
 | Tag | `race = tf` | `race = pulumi` |
 | Account / region | `166107811437` / `eu-central-1` | same |
-| Permissions boundary | `arn:aws:iam::166107811437:policy/race-boundary` | same |
+| Permissions boundary | `arn:aws:iam::166107811437:policy/race-tf-boundary` | `arn:aws:iam::166107811437:policy/race-pulumi-boundary` |
 | State | local, `terraform.tfstate` | local file backend, stack `race` |
 
 ## Resources (names are exact)
