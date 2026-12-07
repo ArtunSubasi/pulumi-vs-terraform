@@ -99,10 +99,12 @@ function layout() {
   ch = new Array(W * H);
   fg = new Array(W * H);
   bg = new Array(W * H);
-  const textY = H - 6;
-  const titleY = textY - 7;
-  const ground = titleY - 2;
-  const towerTop = Math.max(7, ground - 17);
+  // Von oben aufgebaut, damit alles in der gut sichtbaren oberen Hälfte der Leinwand
+  // landet: Flaggenspitze in Zeile 2, darunter Skyline, Titel und Text.
+  const towerTop = 8;
+  const ground = towerTop + Math.min(12, H - 22);
+  const titleY = ground + 2;
+  const textY = titleY + 7;
   const sw = Math.min(W - 4, 64);
   const x0 = Math.floor((W - sw) / 2);
   L = {
