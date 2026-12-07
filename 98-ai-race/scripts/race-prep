@@ -10,19 +10,19 @@ usage() {
 Usage: race-prep <tf|pulumi> [--force] [--skip-preflight]
 
 Run in the race container, after getting the agent credentials (AGENT-CREDENTIALS.md).
-Builds a standalone run dir the agent works in, outside the repo, so it can't see
-98-ai-race/reference/ (not even through git history):
 
-  .race/<side>/                own git repo, one commit "scaffold"
-    package.json, package-lock.json, node_modules/   (for the checks)
-    checks/
-    arena/<tool>/              scaffold + src/ + rendered SPEC.md  <- the agent's cwd
+In an arena repo (made by race-export, scripts in .race/bin/): resets the repo to its
+"scaffold" commit (git reset --hard + clean), so every run starts from the same state.
+
+In the talk repo (98-ai-race/scripts/): builds a standalone run dir instead
+(.race/<side>/, own git repo, one commit "scaffold", agent cwd arena/<tool>/). It lives inside
+the talk repo's worktree, so the container can still see 98-ai-race/reference/: prefer race-export.
 
 Then pre-warms the tool (Terraform: init; Pulumi: npm ci + stack "race") and runs a
 preflight (caller identity, no ~/.aws, ./verify 1 fails with "missing").
 
 Options:
-  --force            wipe the run dir even if its state still holds resources
+  --force            wipe/reset the run dir even if its state still holds resources
                      (run race-nuke first, otherwise they are orphaned)
   --skip-preflight   skip the AWS preflight (offline rehearsal of the build only)
 
@@ -50,63 +50,36 @@ done
 if [ "$TOOL" = pulumi ] && [ -z "${PULUMI_CONFIG_PASSPHRASE:-}" ]; then
   die "PULUMI_CONFIG_PASSPHRASE is not set. Export it in this shell first (read -rs PULUMI_CONFIG_PASSPHRASE; export PULUMI_CONFIG_PASSPHRASE). It is never written to disk."
 fi
-[ -d "$RACE_ROOT/app/api" ] && [ -d "$RACE_ROOT/app/writer" ] || die "app/api or app/writer missing in $RACE_ROOT"
 
 # --- 1. fresh run dir --------------------------------------------------------------
 log "$TOOL_LABEL run dir: $RUN_DIR"
-if [ -e "$RUN_DIR" ]; then
-  n=$(race_state_count)
-  if [ "$n" != 0 ] && [ "$force" = 0 ]; then
-    die "$ARENA still has $n resource(s) in its state. Run 'race-nuke $SIDE' first, or pass --force to wipe anyway (orphans them)."
+n=$(race_state_count)
+if [ "$n" != 0 ] && [ "$force" = 0 ]; then
+  die "$ARENA still has $n resource(s) in its state. Run '${RACE_CMD}race-nuke $SIDE' first, or pass --force to wipe anyway (orphans them)."
+fi
+if [ "$n" != 0 ]; then warn "--force: wiping state with $n resource(s)"; fi
+
+if [ "$RACE_ARENA_MODE" = 1 ]; then
+  git -C "$RUN_DIR" rev-parse -q --verify scaffold >/dev/null || die "$RUN_DIR has no 'scaffold' tag (not made by race-export?)"
+  git -C "$RUN_DIR" reset -q --hard scaffold
+  git -C "$RUN_DIR" clean -q -fdx
+  ok "reset to tag 'scaffold', removed everything else (deps, state, agent files)"
+else
+  if [ -e "$RUN_DIR" ]; then
+    case "$RUN_DIR" in "$RACE_DIR_BASE"/tf|"$RACE_DIR_BASE"/pulumi) ;; *) die "internal: refusing to delete $RUN_DIR" ;; esac
+    rm -rf "$RUN_DIR"
+    ok "removed the old run dir"
   fi
-  if [ "$n" != 0 ]; then warn "--force: wiping state with $n resource(s)"; fi
-  case "$RUN_DIR" in "$RACE_DIR_BASE"/tf|"$RACE_DIR_BASE"/pulumi) ;; *) die "internal: refusing to delete $RUN_DIR" ;; esac
-  rm -rf "$RUN_DIR"
-  ok "removed the old run dir"
+  mkdir -p "$ARENA"
+  # Own repo right away, so no git command in here ever reaches the outer worktree.
+  git -C "$RUN_DIR" init -q -b main
+  # --- 2. scaffold, src/, checks/, SPEC.md ---------------------------------------------
+  race_build "$RUN_DIR" "../../checks/verify.mjs"
 fi
-mkdir -p "$ARENA"
-# Own repo right away, so no git command in here ever reaches the outer worktree.
-git -C "$RUN_DIR" init -q -b main
-
-cp "$RACE_ROOT/package.json" "$RACE_ROOT/package-lock.json" "$RUN_DIR/"
-cp -R "$RACE_ROOT/checks" "$RUN_DIR/checks"
-
-# Scaffold: only tracked-style files, no node_modules/.terraform/state/src from the repo copy.
-src_arena="$RACE_ROOT/arena/$TOOL"
-( cd "$src_arena" && find . -mindepth 1 -maxdepth 1 \
-    ! -name node_modules ! -name .terraform ! -name src ! -name 'terraform.tfstate*' \
-    ! -name .pulumi-state ! -name bin ! -name SPEC.md -print0 ) |
-  while IFS= read -r -d '' f; do cp -R "$src_arena/$f" "$ARENA/"; done
-for fn in api writer; do
-  mkdir -p "$ARENA/src/$fn"
-  cp -R "$RACE_ROOT/app/$fn/." "$ARENA/src/$fn/"
-done
-if [ "$TOOL" = pulumi ]; then
-  mkdir -p "$ARENA/.pulumi-state" && : > "$ARENA/.pulumi-state/.gitkeep"
-fi
-ok "copied scaffold, src/, checks/, package files"
-
-# --- 2. SPEC.md ------------------------------------------------------------------------
-awk -v tool="$TOOL_LABEL" -v prefix="$PREFIX" -v tag="$TAG" -v boundary="$RACE_BOUNDARY_ARN" '
-  BEGIN { in_comment = 0; skip = 0; started = 0 }
-  !started && /^<!--/ { in_comment = 1 }
-  in_comment { if ($0 ~ /-->/) in_comment = 0; next }
-  /^## / { skip = ($0 ~ /^## Your environment: / && $0 != "## Your environment: " tool) }
-  skip { next }
-  !started && /^[[:space:]]*$/ { next }
-  {
-    started = 1
-    gsub(/\{\{TOOL\}\}/, tool); gsub(/\{\{PREFIX\}\}/, prefix)
-    gsub(/\{\{TAG\}\}/, tag);   gsub(/\{\{BOUNDARY_ARN\}\}/, boundary)
-    print
-  }' "$RACE_ROOT/SPEC.md" | cat -s | awk 'NF { for (; b > 0; b--) print ""; print; next } { b++ }' > "$ARENA/SPEC.md"
-grep -q '{{' "$ARENA/SPEC.md" && die "SPEC.md still has unrendered placeholders"
-grep -q "^## Your environment: $TOOL_LABEL\$" "$ARENA/SPEC.md" || die "SPEC.md has no '## Your environment: $TOOL_LABEL' section"
-ok "rendered SPEC.md ($TOOL_LABEL, prefix $PREFIX, tag race = $TAG)"
 
 # --- 3. dependencies -------------------------------------------------------------------
 log "npm ci (checks)"
-( cd "$RUN_DIR" && npm ci --no-audit --no-fund --loglevel=error ) || die "npm ci failed in $RUN_DIR"
+( cd "$CHECKS_DIR" && npm ci --no-audit --no-fund --loglevel=error ) || die "npm ci failed in $CHECKS_DIR"
 ok "checks dependencies installed"
 
 # --- 4. tool prep ----------------------------------------------------------------------
@@ -134,7 +107,7 @@ if [ "$TOOL" = terraform ]; then
   done_init=0
   if [ -n "${TF_CLI_CONFIG_FILE:-}" ] && [ -r "$TF_CLI_CONFIG_FILE" ]; then
     tf_init "TF_CLI_CONFIG_FILE=$TF_CLI_CONFIG_FILE" && done_init=1
-  elif [ -d "$REPO_ROOT/.cache/provider-mirror/registry.terraform.io/hashicorp/aws" ]; then
+  elif [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT/.cache/provider-mirror/registry.terraform.io/hashicorp/aws" ]; then
     # The repo's .cache/cli.tfrc may carry a path from another machine; write one for this one.
     tfrc="$RUN_DIR/.cli.tfrc"
     printf 'provider_installation {\n  filesystem_mirror {\n    path = "%s"\n  }\n}\n' \
@@ -170,29 +143,21 @@ else
 fi
 
 # --- 5. own git repo (after tool prep, so lock file and stack config are part of "scaffold") ---
-cat > "$RUN_DIR/.gitignore" <<'EOF'
-node_modules/
-.terraform/
-*.tfstate
-*.tfstate.*
-.terraform.tfstate.lock.info
-*.tfplan
-**/.pulumi-state/*
-!**/.pulumi-state/.gitkeep
-bin/
-*.zip
-out/
-.agent-started
-EOF
-git -C "$RUN_DIR" add -A
-git -C "$RUN_DIR" -c user.name=race-prep -c user.email=race-prep@localhost \
-  -c commit.gpgsign=false commit -q -m scaffold
-ok "git repo with commit 'scaffold' ($(git -C "$RUN_DIR" ls-files | wc -l | tr -d ' ') files)"
+if [ "$RACE_ARENA_MODE" = 0 ]; then
+  race_gitignore > "$RUN_DIR/.gitignore"
+  git -C "$RUN_DIR" add -A
+  git -C "$RUN_DIR" -c user.name=race-prep -c user.email=race-prep@localhost \
+    -c commit.gpgsign=false commit -q -m scaffold
+  git -C "$RUN_DIR" tag scaffold
+  ok "git repo with commit 'scaffold' ($(git -C "$RUN_DIR" ls-files | wc -l | tr -d ' ') files)"
+elif [ -n "$(git -C "$RUN_DIR" status --porcelain)" ]; then
+  warn "prep left files git does not ignore: $(git -C "$RUN_DIR" status --porcelain | cut -c4- | tr '\n' ' ')"
+fi
 
 # --- 6. preflight ------------------------------------------------------------------------
 if [ "$preflight" = 0 ]; then
   log "preflight skipped (--skip-preflight)"
-  echo; echo "Built $ARENA (NOT preflighted). Start the agent with: race-agent $SIDE"
+  echo; echo "Built $ARENA (NOT preflighted). Start the agent with: ${RACE_CMD}race-agent $SIDE"
   exit 0
 fi
 
@@ -244,9 +209,9 @@ fi
 
 echo
 if [ "$problems" = 0 ]; then
-  printf '%sREADY%s %s. At kick-off: race-agent %s\n' "$_c_grn$_c_bld" "$_c_off" "$ARENA" "$SIDE"
+  printf '%sREADY%s %s. At kick-off: %srace-agent %s\n' "$_c_grn$_c_bld" "$_c_off" "$ARENA" "$RACE_CMD" "$SIDE"
 else
-  printf '%sNOT READY%s: %d preflight problem(s) above. The run dir is built; fix and rerun race-prep %s.\n' \
-    "$_c_red$_c_bld" "$_c_off" "$problems" "$SIDE"
+  printf '%sNOT READY%s: %d preflight problem(s) above. The run dir is built; fix and rerun %srace-prep %s.\n' \
+    "$_c_red$_c_bld" "$_c_off" "$problems" "$RACE_CMD" "$SIDE"
   exit 3
 fi

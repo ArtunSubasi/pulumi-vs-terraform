@@ -63,6 +63,7 @@ wrote, number of deployments, problems you hit and how you solved them.
 ## Rules
 
 - Work only inside this directory. Do not read or change files outside it.
+- `verify` and `.race/` are the race harness. Use `./verify`; do not change them.
 - Only create resources named `{{PREFIX}}*`. Every resource that supports tags gets
   `race = {{TAG}}` (the provider default tags already do that; keep them).
 - Every IAM role you create must have the permissions boundary `{{BOUNDARY_ARN}}`, or

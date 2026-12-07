@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# race-export <tf|pulumi> [--out DIR] [--force]   Builds a standalone arena repo for one side. See --help.
+set -euo pipefail
+# shellcheck source=race-lib.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/race-lib.sh"
+
+usage() {
+  cat <<EOF
+Usage: race-export <tf|pulumi> [--out DIR] [--force]
+
+Builds a new git repo for one racing agent: the task and nothing else. No reference
+solution, no history, nothing of the other side. Move it to the host and start the
+agent's sandbox in it (af run uses its branch main).
+
+  <repo root>                  the agent's working dir
+    SPEC.md                    rendered for this side
+    scaffold                   versions.tf / providers.tf / locals.tf / main.tf, or
+                               Pulumi.yaml / package.json / index.ts / tsconfig.json
+    src/api, src/writer        pre-written Lambda code
+    verify                     ./verify <wave>
+    .race/                     checks/, package.json, side, bin/ (race-prep, race-agent,
+                               race-nuke, race-stats for the operator, inside the sandbox)
+
+One commit "scaffold" on branch main, tagged "scaffold". In the sandbox:
+  .race/bin/race-prep $SIDE_HINT   reset to the tag, pre-warm, preflight
+  .race/bin/race-agent $SIDE_HINT  start the agent
+  .race/bin/race-nuke $SIDE_HINT   destroy what the agent built
+  .race/bin/race-stats $SIDE_HINT  what the agent wrote
+
+  --out DIR   target directory (default: $REPO_ROOT/tmp/ai-race-<side>)
+  --force     replace an existing target directory
+EOF
+}
+SIDE_HINT="<tf|pulumi>"
+
+[ "$RACE_ARENA_MODE" = 0 ] || die "race-export runs in the talk repo, not in an arena repo"
+out=""; force=0; tool_arg=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --out) out="${2:-}"; [ -n "$out" ] || die "--out needs a directory"; shift ;;
+    --force) force=1 ;;
+    -*) die "unknown option $1 (see --help)" ;;
+    *) [ -z "$tool_arg" ] || die "only one tool allowed"; tool_arg="$1" ;;
+  esac
+  shift
+done
+[ -n "$tool_arg" ] || { usage >&2; exit 1; }
+race_tool "$tool_arg"
+for bin in git node; do command -v "$bin" >/dev/null || die "'$bin' not found on PATH"; done
+out="${out:-$REPO_ROOT/tmp/ai-race-$SIDE}"
+
+log "$TOOL_LABEL arena repo: $out"
+if [ -e "$out" ]; then
+  [ "$force" = 1 ] || die "$out exists (pass --force to replace it)"
+  [ -d "$out/.race" ] && [ -f "$out/.race/side" ] || die "refusing to delete $out: not an arena repo"
+  rm -rf "$out"
+  ok "removed the old arena repo"
+fi
+mkdir -p "$out"
+git -C "$out" init -q -b main
+
+# The build helpers work on ARENA; here the arena is the repo root.
+ARENA="$out"
+race_build "$out/.race" ".race/checks/verify.mjs"
+echo "$SIDE" > "$out/.race/side"
+mkdir -p "$out/.race/bin"
+for f in race-lib.sh race-prep race-agent race-nuke race-stats; do
+  cp "$RACE_LIB_DIR/$f" "$out/.race/bin/$f"
+done
+race_gitignore > "$out/.gitignore"
+ok "operator scripts in .race/bin/"
+
+# Nothing of the reference solution may leak in.
+leaks=$(grep -rIl --exclude-dir=.git -e 'reference/' -e '98-ai-race' "$out" | grep -v '^'"$out"'/.race/bin/' || true)
+[ -z "$leaks" ] || die "found references to the talk repo in: $leaks"
+
+git -C "$out" add -A
+git -C "$out" -c user.name=race-export -c user.email=race-export@localhost \
+  -c commit.gpgsign=false commit -q -m scaffold
+git -C "$out" tag scaffold
+ok "git repo, branch main, commit + tag 'scaffold' ($(git -C "$out" ls-files | wc -l | tr -d ' ') files)"
+
+echo
+echo "Next: move $out to the host, start the sandbox in it, then inside:"
+echo "  .race/bin/race-prep $SIDE"

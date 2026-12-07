@@ -141,10 +141,15 @@ Two agent-factory containers, one per tool, each with its own worktree and arena
   `TMPDIR=/tmp` (sandbox FIFO quirk, see the root `PLAN.md` handover notes).
 - Both: region configured and `./verify 1` runs (proves credentials and egress).
 
-**Isolation:** the agents never work in the repo worktree (the reference solutions are in its
-history). `race-prep <tf|pulumi>` builds `/workspace/.race/<tool>/` (git-ignored) with its own
-`git init` and a "scaffold" commit: checks + deps, the arena scaffold, `src/`, the rendered
-`SPEC.md`. At the reveal, `race-stats` shows the agent's diff against that commit.
+**Isolation:** the agents never work in the talk repo (the reference solutions are in its
+tree and history). `scripts/race-export <tf|pulumi>` builds a standalone repo per side
+(default `tmp/ai-race-<side>/`, branch `main`, one commit + tag `scaffold`): rendered `SPEC.md`,
+scaffold, `src/`, `./verify`, and `.race/` with the checks and the operator scripts
+(`.race/bin/race-prep|race-agent|race-nuke|race-stats`). The operator moves it to the host and
+starts the sandbox in it (`af run`). Inside, `.race/bin/race-prep <side>` resets to the tag,
+pre-warms and preflights, so every rehearsal starts from the same state. At the reveal,
+`race-stats` shows the agent's diff against the tag. (The older in-repo run dir `.race/<side>/`
+still works but the container sees the talk repo.)
 
 **Agent run (`race-agent <tf|pulumi>`, by hand in each container):** interactive Claude Code
 (the TUI is what the audience glimpses) in the arena dir:
