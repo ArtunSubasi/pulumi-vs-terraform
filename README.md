@@ -72,10 +72,15 @@ Instead of a title slide, the talk opens with an animated retro ASCII version of
 banner: a fake "loading slides… 0%" intro, then the skyline with a waving checkered flag,
 "IT-TAGE 2026" and the talk title. Plain Node.js, no dependencies.
 
+It loops by default, so it can run for a few minutes before the start: after the banner
+has been shown for 30 seconds, it starts over with the intro (same as pressing `r`).
+
 ```bash
-node banner.mjs              # intro, then the banner
-node banner.mjs --no-intro   # straight to the banner
-node banner.mjs --frame 20   # print one still frame (no colors) and exit
+node banner.mjs                    # intro, banner for 30 s, repeat
+node banner.mjs --loop-in-sec 60   # show the banner for 60 s before repeating
+node banner.mjs --no-loop          # play once, then keep showing the banner
+node banner.mjs --no-intro         # start straight at the banner (still loops)
+node banner.mjs --frame 20         # print one still frame (no colors) and exit
 ```
 
 Keys: `Space` skips the intro, `r` restarts, `q` quits.

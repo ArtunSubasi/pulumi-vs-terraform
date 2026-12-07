@@ -5,6 +5,10 @@
 //   node banner.mjs --no-intro   direkt das Banner
 //   node banner.mjs --frame 12   ein einzelnes Standbild (ohne Farben) ausgeben
 //
+// Standardmäßig läuft alles im Loop: nach 30 s Banner beginnt es wieder mit dem Intro.
+//   --loop-in-sec 60   Banner 60 s stehen lassen, dann neu starten
+//   --no-loop          nur einmal abspielen
+//
 // Tasten: Leertaste = Intro überspringen · r = neu starten · q = beenden
 // Braucht ein Terminal mit Truecolor und mindestens ~74×27 Zeichen.
 
@@ -12,6 +16,17 @@ const out = process.stdout;
 const args = process.argv.slice(2);
 const FPS = 24;
 const INTRO_END = 8.4;
+
+function option(name, fallback) {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : fallback;
+}
+
+const LOOP_SEC = args.includes('--no-loop') ? Infinity : Number(option('--loop-in-sec', 30));
+if (!(LOOP_SEC > 0)) {
+  console.error('--loop-in-sec erwartet eine positive Zahl an Sekunden.');
+  process.exit(1);
+}
 
 const C = {
   bg: [18, 90, 170], term: [12, 14, 20], shadow: [8, 52, 112],
@@ -289,15 +304,15 @@ function flush(t) {
 
 layout();
 
-const frameArg = args.indexOf('--frame');
-if (frameArg >= 0) {
-  draw(Number(args[frameArg + 1] ?? INTRO_END + 12));
+if (args.includes('--frame')) {
+  draw(Number(option('--frame', INTRO_END + 12)));
   for (let y = 0; y < H; y++) console.log(ch.slice(y * W, (y + 1) * W).join('').trimEnd());
   process.exit(0);
 }
 
 let t0 = Date.now() / 1000 - (args.includes('--no-intro') ? INTRO_END : 0);
 const now = () => Date.now() / 1000 - t0;
+const restart = () => (t0 = Date.now() / 1000);
 
 function quit() {
   clearInterval(timer);
@@ -315,10 +330,11 @@ if (process.stdin.isTTY) {
     const k = key.toString();
     if (k === 'q' || k === '\x03') quit();
     if ((k === ' ' || k === '\r') && now() < INTRO_END) t0 = Date.now() / 1000 - INTRO_END;
-    if (k === 'r') t0 = Date.now() / 1000;
+    if (k === 'r') restart();
   });
 }
 const timer = setInterval(() => {
+  if (now() >= INTRO_END + LOOP_SEC) restart();
   const t = now();
   draw(t);
   flush(t);
