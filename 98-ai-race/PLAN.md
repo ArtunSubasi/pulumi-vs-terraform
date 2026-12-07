@@ -300,15 +300,19 @@ side.** Every spec change applies to both sides, and earlier runs are discarded 
 
 - [x] `CONTRACT.md` (interfaces), `SPEC.md` (template)
 - [x] Step 1: `app/` Lambdas, `checks/` + `verify`, `scripts/sync-src.sh`. `npm test`: 19/19 (mocked SDK)
-- [~] Step 2: arenas + reference solutions written, not yet deployed
-  - Pulumi: `tsc` ok, offline `pulumi preview` (dummy credentials, `aws:skip*`) → 18 to create
-  - Terraform: `init` + `validate` ok, offline `plan` (dummy credentials, `skip_*` override) → 17 to add.
-    Lock files for arena, reference and setup cover linux/darwin amd64+arm64 and windows_amd64
-- [~] Step 3: `setup/` applied. `race-iam-test` (2026-12-07): 90/93 green, both references deploy and
-  reach `verify 5` with the agent roles, all fences hold, ABAC `strict` works (A1–A3, A5).
-  A4 false (`/tags/*` sees no resource tags) → `/tags` unscoped, `race` key create-only. Re-run pending.
-  Access: role chaining is denied by the org; each race role uses console Switch Role from the
-  trampoline account + `aws login --profile <role>`
+- [x] Step 2: both reference solutions deploy on AWS with their agent roles and reach `verify 5`
+  (Terraform 17 resources, Pulumi 18). Terraform permissions use `replace_triggered_by`, so a
+  replaced Lambda keeps its invoke permission
+- [x] Step 3: `setup/` applied, `race-iam-test` **97/97 green** (2026-12-07): deploy, refresh without
+  drift, tag drift repair, replace, all fences between the sides, IAM escapes, boundary ceiling.
+  ABAC `strict` works. Findings on the way:
+  - Role chaining from `CrewSandboxArtunSubasi` is denied by the org. Access per race role:
+    console Switch Role from the trampoline account `214937544719`, then `aws login --profile <role>`
+    (roles carry `SignInLocalDevelopmentAccess`)
+  - A4 false: `/tags/*` sees no resource tags → tag/untag unscoped, the `race` key is create-only
+  - Tags in `CreateStage`/`CreateApi` are checked as `apigateway:TagResource` and as `POST` on a
+    URL-encoded `/tags` placeholder
+  - IAM changes need ~1–2 min before a test run; `verify` retries a fresh API's 404 for 10 s
 - [~] Step 4: observer + SPA, checked on screen by the operator in `--simulate` mode. Not yet against real resources
 - [x] Step 5: `race-prep`, `race-agent`, `race-start`, `race-nuke` (`--dry-run`), `race-reset`, `race-stats`.
   `race-prep tf|pulumi --skip-preflight` both build their run dir; tf inits from the offline mirror
@@ -318,9 +322,9 @@ side.** Every spec change applies to both sides, and earlier runs are discarded 
   the container (`race-prep` writes its own tfrc). The mirror (`.cache/`, git-ignored) now also has
   aws 6.71.0 for linux_arm64/amd64
 
-### Next: needs the operator
+### Next
 
-1. `scripts/race-iam-test` on the host (deploys and destroys both references, checks the fences
-   and API Gateway ABAC); record the result here
+1. `AGENT-CREDENTIALS.md`: replace the SSO device-code flow with Switch Role + `aws login --remote`
+   inside the containers (no browser there); test it in one container
 2. Observer against the real stacks (`race-iam-test --keep`, then the observer with `race-observer`)
 3. First rehearsal runs
