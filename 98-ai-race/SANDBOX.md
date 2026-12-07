@@ -54,7 +54,7 @@ a time:
    account `166107811437`, role `race-agent-tf`.
 2. **Terraform sandbox:**
    ```bash
-   aws login --remote --profile race-agent-tf
+   aws login --remote --profile race-agent-tf --region eu-central-1
    #   open the printed URL in the host browser (still switched into race-agent-tf),
    #   confirm, paste the code back into the sandbox
    export AWS_PROFILE=race-agent-tf
