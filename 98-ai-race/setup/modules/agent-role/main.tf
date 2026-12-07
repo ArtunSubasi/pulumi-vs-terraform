@@ -23,7 +23,9 @@ locals {
     apis     = "arn:aws:apigateway:${local.rgn}::/apis"     # GetApis, CreateApi
     api      = "arn:aws:apigateway:${local.rgn}::/apis/*"   # an API and everything below it
     api_kids = "arn:aws:apigateway:${local.rgn}::/apis/*/*" # integrations, routes, stages, ...
-    tags     = "arn:aws:apigateway:${local.rgn}::/tags/*"   # TagResource/UntagResource/GetTags: /tags/<url-encoded arn>
+    tags     = "arn:aws:apigateway:${local.rgn}::/tags/*"   # TagResource/UntagResource/GetTags: /tags/<arn>
+    # Existing resources appear plain (/tags/arn:aws:...); CreateApi's tag check URL-encodes (/tags/arn%3A...).
+    tags_existing = "arn:aws:apigateway:${local.rgn}::/tags/arn:aws:apigateway:*"
   }
 
   # Write verbs of the API Gateway management API (the IAM actions are the HTTP methods).
@@ -330,11 +332,14 @@ data "aws_iam_policy_document" "deny" {
   # Never remove the race tag (an untagged API would fall out of both sides' scope).
   # IgnoreCase: aws:TagKeys values are compared case-sensitively otherwise.
   # The race tag is set only at creation: tagging it later could take over the other side's API.
+  # Only the tag path of an existing resource (/tags/arn:aws:apigateway:...::/apis/<id>, plain).
+  # CreateApi with tags also checks apigateway:POST on a URL-encoded placeholder
+  # (/tags/arn%3Aaws%3Aapigateway%3A...%2Fv2%2Fapis%2F*), which must stay allowed.
   statement {
     sid       = "DenyRaceTagViaTagsApi"
     effect    = "Deny"
     actions   = ["apigateway:POST", "apigateway:PUT"]
-    resources = [local.arn.tags]
+    resources = [local.arn.tags_existing]
 
     condition {
       test     = "ForAnyValue:StringEqualsIgnoreCase"

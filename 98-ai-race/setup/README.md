@@ -128,7 +128,7 @@ Inline policy `<role>-guardrails` (explicit Deny, wins over everything):
 | `DenyChangingBoundaryPolicy` | `CreatePolicyVersion`, `DeletePolicy`, `DeletePolicyVersion`, `SetDefaultPolicyVersion`, `TagPolicy`, `UntagPolicy` | `policy/<p>boundary` (own side) |
 | `DenyTouchingRaceRoles` | everything except `iam:Get*`, `iam:List*` (so also `PassRole`, `AssumeRole`) | `role/race-agent-*`, `role/race-observer` |
 | `DenyForeignRaceTag` | `apigateway:POST/PUT/PATCH` with a `race` tag in the request whose value is not `<t>` | `/apis`, `/apis/*`, `/tags/*` |
-| `DenyRaceTagViaTagsApi` | `apigateway:POST/PUT` (tag) of the key `race` (case-insensitive): it is set only at creation | `/tags/*` |
+| `DenyRaceTagViaTagsApi` | `apigateway:POST/PUT` (tag) of the key `race` (case-insensitive): it is set only at creation | `/tags/arn:aws:apigateway:*` (existing resources). Not `/tags/arn%3A…%2Fv2%2Fapis%2F*`: `CreateApi` with tags checks that URL-encoded placeholder |
 | `DenyRemovingRaceTag` | `apigateway:DELETE` (untag) of the key `race` (case-insensitive) | `/tags/*` |
 
 `PutRolePermissionsBoundary` is allowed, but only to set `<p>boundary` (the condition key is
