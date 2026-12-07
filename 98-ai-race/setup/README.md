@@ -55,6 +55,12 @@ is needed to change or destroy the roles later (`terraform destroy` after the ta
 This account's operator role is `CrewSandboxArtunSubasi`, so `terraform.tfvars` (committed) sets
 `operator_principal_arns` to it. Check yours with `aws sts get-caller-identity --profile me`.
 
+**CLI credentials in this account (role chaining is denied):** the organization blocks
+`sts:AssumeRole` from `CrewSandboxArtunSubasi`, and the trampoline IAM user cannot use `aws login`.
+So each race role carries `SignInLocalDevelopmentAccess`: sign in to the trampoline account,
+Switch Role to account `166107811437` / role `race-agent-tf` (etc.), then
+`aws login --profile race-agent-tf`. The `aws_config` output does not apply here.
+
 Variables (all have defaults): `account_id`, `region`, `operator_principal_arns` (ArnLike
 patterns on `aws:PrincipalArn`; the default admits **any** permission set in the account,
 with and without the region segment in the role path), `source_profile` (for the generated

@@ -251,11 +251,11 @@ data "aws_iam_policy_document" "allow" {
 
 data "aws_iam_policy_document" "deny" {
   # Nothing outside the race region. IAM and STS are global (their requests carry
-  # us-east-1) and are exempt.
+  # us-east-1) and are exempt, as is the sign-in service behind `aws login`.
   statement {
     sid         = "DenyOtherRegions"
     effect      = "Deny"
-    not_actions = ["iam:*", "sts:*"]
+    not_actions = ["iam:*", "sts:*", "signin:*"]
     resources   = ["*"]
 
     condition {

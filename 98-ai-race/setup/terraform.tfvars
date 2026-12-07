@@ -11,7 +11,6 @@ operator_user_arns = [
   "arn:aws:iam::214937544719:user/artun.subasi@gofore.com",
 ]
 
-# CLI profiles start from the IAM user (aws login --profile trampoline, signed in to
-# 214937544719 without switching role). Role chaining from CrewSandboxArtunSubasi is denied.
-source_profile = "trampoline"
-# mfa_serial   = "arn:aws:iam::214937544719:mfa/<device>"   # only if the profiles get AccessDenied
+# CLI access to the race roles: console Switch Role from the trampoline user, then
+# `aws login --profile <role>`. Do NOT append `terraform output aws_config` (role chaining from
+# CrewSandboxArtunSubasi is denied by the org, and the trampoline user cannot `aws login`).

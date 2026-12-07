@@ -199,3 +199,21 @@ resource "aws_iam_role_policy" "observer" {
   role   = aws_iam_role.observer.id
   policy = data.aws_iam_policy_document.observer.json
 }
+
+# -----------------------------------------------------------------------------
+# `aws login` for the race roles: switch into the role in the console, then
+# `aws login --profile <role>` (in the containers: `aws login --remote`). Needed because
+# role chaining from the sandbox role is denied by the organization, and the trampoline
+# IAM user may not use `aws login` itself.
+# -----------------------------------------------------------------------------
+
+resource "aws_iam_role_policy_attachment" "signin" {
+  for_each = {
+    agent_tf     = module.agent_tf.role_name
+    agent_pulumi = module.agent_pulumi.role_name
+    observer     = aws_iam_role.observer.name
+  }
+
+  role       = each.value
+  policy_arn = "arn:aws:iam::aws:policy/SignInLocalDevelopmentAccess"
+}
