@@ -54,6 +54,27 @@ data "aws_iam_policy_document" "trust" {
       values   = var.operator_principal_arns
     }
   }
+
+  # IAM users in another account (e.g. the org's identity account), MFA required. Lets the
+  # operator reach the race roles directly, without role chaining.
+  dynamic "statement" {
+    for_each = length(var.operator_user_arns) > 0 ? [1] : []
+    content {
+      sid     = "OperatorUsersWithMfa"
+      actions = ["sts:AssumeRole"]
+
+      principals {
+        type        = "AWS"
+        identifiers = var.operator_user_arns
+      }
+
+      condition {
+        test     = "Bool"
+        variable = "aws:MultiFactorAuthPresent"
+        values   = ["true"]
+      }
+    }
+  }
 }
 
 # -----------------------------------------------------------------------------

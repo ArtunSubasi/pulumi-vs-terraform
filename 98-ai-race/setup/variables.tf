@@ -31,6 +31,12 @@ variable "operator_principal_arns" {
   }
 }
 
+variable "operator_user_arns" {
+  description = "IAM user ARNs (may be in another account) that may assume the race roles directly, with MFA."
+  type        = list(string)
+  default     = []
+}
+
 variable "source_profile" {
   description = "Name of the operator's SSO profile in ~/.aws/config; used in the generated profile snippets."
   type        = string
