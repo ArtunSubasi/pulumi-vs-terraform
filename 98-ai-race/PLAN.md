@@ -296,22 +296,29 @@ side.** Every spec change applies to both sides, and earlier runs are discarded 
 6. `SPEC.md` final wording, then the rehearsal series, then tune both sides equally
 7. LocalStack variant of the arenas + checks (endpoint override)
 
-## Status (2026-12-04)
+## Status (2026-12-07)
 
 - [x] `CONTRACT.md` (interfaces), `SPEC.md` (template)
 - [x] Step 1: `app/` Lambdas, `checks/` + `verify`, `scripts/sync-src.sh`. `npm test`: 19/19 (mocked SDK)
-- [~] Step 2: arenas + reference solutions written
+- [~] Step 2: arenas + reference solutions written, not yet deployed
   - Pulumi: `tsc` ok, offline `pulumi preview` (dummy credentials, `aws:skip*`) → 18 to create
-  - Terraform: `fmt` + `tflint` ok. **`init`/`validate`/`plan` not run**: the egress proxy blocks
-    `registry.terraform.io`, `releases.hashicorp.com` (also `registry.opentofu.org`, `api.pulumi.com`),
-    and the offline mirror has aws 6.71.0 only for darwin_arm64. The aws lock entry has only the
-    darwin_arm64 hash → re-lock for 5 platforms once reachable
-- [~] Step 3: `setup/` written (one boundary per side, agent roles, observer role, step-3 test plan in
-  its README). `fmt` + `tflint` ok, `validate` pending (same registry block). API Gateway ABAC
-  unverified → `apigateway_abac = strict | api-only | off`
+  - Terraform: `init` + `validate` ok, offline `plan` (dummy credentials, `skip_*` override) → 17 to add.
+    Lock files for arena, reference and setup cover linux/darwin amd64+arm64 and windows_amd64
+- [~] Step 3: `setup/` written. `validate` ok, offline `plan` → 10 to add in all three `apigateway_abac`
+  modes. Not applied; API Gateway ABAC still unverified
 - [~] Step 4: observer + SPA, verified in `--simulate` via curl. **Not seen on a screen yet**
 - [x] Step 5: `race-prep`, `race-agent`, `race-start`, `race-nuke` (`--dry-run`), `race-reset`, `race-stats`.
-  Verified without AWS (Pulumi run dir built, isolation, nuke dry-run with a stubbed `aws`)
-- [ ] Not tested against LocalStack (not running) or AWS
+  `race-prep tf|pulumi --skip-preflight` both build their run dir; tf inits from the offline mirror
+- [x] Egress: the registries and `*.execute-api.eu-central-1.amazonaws.com` pass the proxy
+- [ ] Not tested against LocalStack (not reachable at `$LOCALSTACK_HOST`) or AWS (no credentials yet)
 - Known: `.cache/cli.tfrc` holds a macOS host path, so the 01–08 offline mirror doesn't work inside
-  the container (`race-prep` writes its own tfrc)
+  the container (`race-prep` writes its own tfrc). The mirror (`.cache/`, git-ignored) now also has
+  aws 6.71.0 for linux_arm64/amd64
+
+### Next: needs the operator
+
+1. Admin SSO in `166107811437` → `setup/` apply, then the step-3 test plan in `setup/README.md`
+   (including the ABAC check)
+2. `race-agent-*` credentials → deploy both reference solutions, `./verify 5` green, `race-nuke`
+3. Observer on the beamer laptop at 960×540 and 640×360
+4. First rehearsal runs
