@@ -18,6 +18,10 @@ output "observer_role_arn" {
   value       = aws_iam_role.observer.arn
 }
 
+locals {
+  mfa_line = var.mfa_serial == null ? "" : "\n    mfa_serial       = ${var.mfa_serial}"
+}
+
 # terraform output -raw aws_config >> ~/.aws/config
 output "aws_config" {
   description = "Profiles for ~/.aws/config, chained from the operator's SSO profile."
@@ -25,19 +29,19 @@ output "aws_config" {
 
     [profile race-agent-tf]
     role_arn         = ${module.agent_tf.role_arn}
-    source_profile   = ${var.source_profile}
+    source_profile   = ${var.source_profile}${local.mfa_line}
     region           = ${var.region}
     duration_seconds = 3600
 
     [profile race-agent-pulumi]
     role_arn         = ${module.agent_pulumi.role_arn}
-    source_profile   = ${var.source_profile}
+    source_profile   = ${var.source_profile}${local.mfa_line}
     region           = ${var.region}
     duration_seconds = 3600
 
     [profile race-observer]
     role_arn         = ${aws_iam_role.observer.arn}
-    source_profile   = ${var.source_profile}
+    source_profile   = ${var.source_profile}${local.mfa_line}
     region           = ${var.region}
     duration_seconds = 3600
   EOT

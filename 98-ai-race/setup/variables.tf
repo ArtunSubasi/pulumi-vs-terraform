@@ -37,6 +37,12 @@ variable "operator_user_arns" {
   default     = []
 }
 
+variable "mfa_serial" {
+  description = "MFA device ARN of the source profile's IAM user. Set it when the race roles are reached directly from an IAM user (operator_user_arns): their trust requires MFA, and the CLI then asks for a code."
+  type        = string
+  default     = null
+}
+
 variable "source_profile" {
   description = "Name of the operator's SSO profile in ~/.aws/config; used in the generated profile snippets."
   type        = string
