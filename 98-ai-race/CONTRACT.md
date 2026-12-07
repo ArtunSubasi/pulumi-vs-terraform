@@ -86,8 +86,9 @@ export const WAVES = [
 ];
 
 // One check. Never throws: AWS/HTTP errors become { ok: false, detail }.
+// error: true when the check could not look (credentials, network), not "resource missing".
 // opts: { prefix: "race-tf-", region?: "eu-central-1", timeoutMs?: number }
-export async function runCheck(wave, opts)   // -> { wave, key, ok: boolean, detail: string }
+export async function runCheck(wave, opts)   // -> { wave, key, ok: boolean, detail: string, error?: true }
 
 // All five, in parallel. Same result shape, ordered by wave.
 export async function runAll(opts)           // -> Array<{ wave, key, ok, detail }>
@@ -118,7 +119,11 @@ export async function runAll(opts)           // -> Array<{ wave, key, ok, detail
 `/status` also carries `mode: "real" | "simulate"`, and each side a `checkedAt: ms | null` (last finished check).
 
 `Side = { label: "Terraform" | "Pulumi", prefix, finishedAt: ms | null,
-lights: [{ wave, key, label, ok, detail, firstGreenAt: ms | null, everGreen: boolean }] }`
+alert: { kind: "auth" | "error", detail } | null,
+lights: [{ wave, key, label, ok, error: boolean, detail, firstGreenAt: ms | null, everGreen: boolean }] }`
+
+`error` = the last check could not look at AWS (shown as an amber "?" light, not as pending).
+`alert` = the side has such a light; `auth` when the error looks like expired or missing credentials.
 
 Checks run only after `/start`. `finishedAt` latches the first time `e2e` is green.
 Port `8787` by default.

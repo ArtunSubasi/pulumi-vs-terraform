@@ -56,7 +56,8 @@ async function http(method, url, timeoutMs) {
 async function post(url, o) {
   const start = Date.now();
   for (;;) {
-    const res = await http("POST", url, o.timeoutMs);
+    // An unreachable endpoint (fresh DNS name, timeout) means "not there yet": red, not error.
+    const res = await http("POST", url, o.timeoutMs).catch((err) => red(`${err.name}: ${err.message}`));
     if (res.status !== 404 || Date.now() - start >= o.settleMs) return res;
     await sleep(o.pollMs);
   }
@@ -159,8 +160,10 @@ export async function runCheck(wave, opts = {}) {
     const detail = await checks[w.key](clients(o), opts.prefix, o);
     return { wave: w.wave, key: w.key, ok: true, detail };
   } catch (err) {
-    const detail = err instanceof Red ? err.message : `${err.name}: ${err.message}`;
-    return { wave: w.wave, key: w.key, ok: false, detail: oneLine(detail) };
+    // Red = the stack is not there yet. Anything else = the check could not look (credentials,
+    // network, throttling): flagged as error, so the dashboard doesn't show it as "pending".
+    if (err instanceof Red) return { wave: w.wave, key: w.key, ok: false, detail: oneLine(err.message) };
+    return { wave: w.wave, key: w.key, ok: false, error: true, detail: oneLine(`${err.name}: ${err.message}`) };
   }
 }
 

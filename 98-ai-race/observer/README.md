@@ -40,6 +40,12 @@ can't be loaded, every light shows the error and the import is retried on the ne
 | hollow grey ring | pending: not green yet |
 | green disc ✓ | check passes |
 | red disc ✗ | failing: was green before and now fails (e.g. a resource being replaced), or E2E fails while API is green |
+| amber dashed ring ? | unknown: the check itself failed (credentials, AWS throttling), so the observer can't tell |
+
+A banner above the lights says why: red "observer can't see AWS: credentials expired?" for
+credential errors (re-login: `aws login --profile race-observer`; the lights recover on the
+next tick), amber "checks failing" for anything else. The server log shows `ALERT` lines. An
+unreachable API endpoint (fresh DNS name) counts as red, not as unknown.
 
 The timer runs from start and freezes when E2E first turns green (`finishedAt` latches; a later
 red E2E shows red but does not restart the timer). The header then turns green, and 🏆

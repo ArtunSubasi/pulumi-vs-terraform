@@ -36,6 +36,7 @@ const serverNow = () => Date.now() + clockOffset;
 
 function lightState(light, side) {
   if (light.ok) return "ok";
+  if (light.error) return "unknown";
   if (light.everGreen) return "failing";
   if (light.key === "e2e" && side.lights.some((l) => l.key === "api" && l.ok)) return "failing";
   return "pending";
@@ -89,7 +90,8 @@ function buildColumns(s) {
     const checked = document.createElement("li");
     debugOl.append(checked);
     raceEl.append(root);
-    cols[id] = { root, timer: $(".timer", root), state: $(".state", root), trophy: $(".trophy", root), lights, debug, checked };
+    cols[id] = { root, timer: $(".timer", root), state: $(".state", root), trophy: $(".trophy", root),
+                 alert: $(".alert", root), lights, debug, checked };
   }
 }
 
@@ -107,20 +109,29 @@ function render() {
     c.root.classList.toggle("finished", finished);
     c.trophy.hidden = !win.has(id);
     c.state.textContent = !started ? "waiting" : finished ? "finished" : "";
+    const a = side.alert;
+    c.alert.hidden = !a;
+    if (a) {
+      c.alert.className = `alert ${a.kind}`;
+      c.alert.textContent = a.kind === "auth"
+        ? "⚠ observer can't see AWS: credentials expired? → aws login --profile race-observer"
+        : "⚠ checks failing, lights may be stale";
+      c.alert.title = a.detail;
+    }
 
     side.lights.forEach((l, i) => {
       const st = lightState(l, side);
       const li = c.lights[i];
       li.className = `light ${st}`;
       li.title = l.detail;
-      li.setAttribute("aria-label", `${l.label}: ${st === "ok" ? "green" : st}`);
+      li.setAttribute("aria-label", `${l.label}: ${st === "ok" ? "green" : st === "unknown" ? "unknown (check error)" : st}`);
 
       const fg = l.firstGreenAt != null && started ? fmt(l.firstGreenAt - status.startedAt) : "--:--";
       const d = c.debug[i];
       d.className = st;
       d.textContent = "";
       const b = document.createElement("b");
-      b.textContent = `${l.wave} ${l.label.padEnd(5)} ${st === "ok" ? "✓" : st === "failing" ? "✗" : "·"}`;
+      b.textContent = `${l.wave} ${l.label.padEnd(5)} ${st === "ok" ? "✓" : st === "failing" ? "✗" : st === "unknown" ? "?" : "·"}`;
       d.append(b, ` ${fg}  ${l.detail}`);
       d.title = l.detail;
     });

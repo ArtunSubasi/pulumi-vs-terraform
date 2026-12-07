@@ -151,3 +151,14 @@ test("never throws: SDK errors, bad wave, missing prefix", async (t) => {
   assert.equal((await runCheck(9, opts)).ok, false);
   assert.equal((await runCheck(1, {})).detail, "no prefix");
 });
+
+test("expired credentials are flagged as error, a missing resource is not", async (t) => {
+  healthy(t);
+  dynamo.on(DescribeTableCommand).rejects(Object.assign(new Error("The security token included in the request is expired"), { name: "ExpiredTokenException" }));
+  assert.deepEqual(await runCheck(1, opts), {
+    wave: 1, key: "table", ok: false, error: true,
+    detail: "ExpiredTokenException: The security token included in the request is expired",
+  });
+  dynamo.on(DescribeTableCommand).rejects(notFound());
+  assert.equal((await runCheck(1, opts)).error, undefined);
+});

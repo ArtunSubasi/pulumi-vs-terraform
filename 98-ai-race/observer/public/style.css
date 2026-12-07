@@ -12,6 +12,8 @@
   --green-ink: #03230f;      /* mark on green disc, >10:1 */
   --red: #e5202e;
   --red-ink: #ffffff;        /* 4.6:1 on --red */
+  --warn: #ff9f1c;           /* check error: amber, distinct from both side colours' use */
+  --warn-ink: #1d1100;       /* >10:1 on --warn */
   --tf: #b18cff;             /* Terraform violet */
   --pulumi: #ffc13d;         /* Pulumi amber */
 
@@ -152,6 +154,24 @@ body.waiting .state { animation: pulse 2.4s ease-in-out infinite; }
 .light.failing .mark { color: var(--red-ink); }
 .light.failing .mark::before { content: "✗"; }
 
+/* the check itself failed (credentials, network): we don't know the state */
+.light.unknown .disc { border-color: var(--warn); border-style: dashed; }
+.light.unknown .mark { color: var(--warn); }
+.light.unknown .mark::before { content: "?"; }
+.light.unknown .lbl { color: var(--muted); }
+
+.alert {
+  margin: 0 0 var(--gap);
+  padding: .35em .7em;
+  border-radius: .35em;
+  font-size: var(--small);
+  font-weight: 700;
+  line-height: 1.25;
+  background: var(--warn);
+  color: var(--warn-ink);
+}
+.alert.auth { background: var(--red); color: var(--red-ink); }
+
 .lbl {
   font-size: var(--label);
   font-weight: 700;
@@ -179,6 +199,7 @@ body.debug .debug {
 .debug li { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .debug li.ok b { color: var(--green); }
 .debug li.failing b { color: #ff6b74; }
+.debug li.unknown b { color: var(--warn); }
 body.debug .side { justify-content: flex-start; }
 
 .hint {

@@ -63,9 +63,11 @@ function freshSides() {
         prefix: s.prefix,
         finishedAt: null,
         checkedAt: null, // extra (not in CONTRACT): last completed check, for the debug view
+        alert: null, // { kind: "auth" | "error", detail } while checks can't look at AWS
         lights: WAVES.map((w) => ({
           ...w,
           ok: false,
+          error: false,
           detail: "not started",
           firstGreenAt: null,
           everGreen: false,
@@ -99,6 +101,7 @@ function applyResults(id, results, at) {
       log(`[${fmtElapsed(at)}] ${side.label.padEnd(9)} ${light.wave} ${light.label.padEnd(5)} ${ok ? "GREEN" : light.everGreen ? "RED  " : "red  "} ${detail}`);
     }
     light.ok = ok;
+    light.error = !ok && r.error === true;
     light.detail = detail;
     if (ok && !light.everGreen) {
       light.everGreen = true;
@@ -109,10 +112,23 @@ function applyResults(id, results, at) {
       log(`[${fmtElapsed(at)}] ${side.label} FINISHED in ${fmtElapsed(at)}`);
     }
   }
+  updateAlert(side, at);
+}
+
+// Expired/missing/invalid credentials, from the SDK's error names and messages.
+const AUTH_RE = /credential|expired|token|signature|UnrecognizedClient|InvalidClientTokenId|AccessDenied|not authorized/i;
+
+function updateAlert(side, at) {
+  const bad = side.lights.find((l) => l.error);
+  const alert = bad ? { kind: AUTH_RE.test(bad.detail) ? "auth" : "error", detail: bad.detail } : null;
+  if ((alert?.kind ?? null) !== (side.alert?.kind ?? null)) {
+    log(`[${fmtElapsed(at)}] ${side.label.padEnd(9)} ${alert ? `ALERT ${alert.kind}: ${alert.detail}` : "alert cleared"}`);
+  }
+  side.alert = alert;
 }
 
 function failAll(id, detail, at) {
-  applyResults(id, WAVES.map((w) => ({ wave: w.wave, key: w.key, ok: false, detail })), at);
+  applyResults(id, WAVES.map((w) => ({ wave: w.wave, key: w.key, ok: false, error: true, detail })), at);
 }
 
 // ---------------------------------------------------------------- checks: real
