@@ -40,3 +40,5 @@ out/
 
 # 98 AI race: standalone run dirs built by 98-ai-race/scripts/race-prep (own git repos)
 /.race/
+
+tmp/
