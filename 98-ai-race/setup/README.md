@@ -181,6 +181,11 @@ creating an API named after the other side.
 
 ## Verification plan (step 3)
 
+**Short way:** `scripts/race-iam-test` runs all of the steps below and prints one PASS/FAIL
+table plus a verdict for A1–A5 (on the host, after `aws sso login --profile me`, with
+`PULUMI_CONFIG_PASSPHRASE` set). The commands below are what it does, for reference and for
+digging into a single failure.
+
 Run on the host. `me` = admin SSO profile; the `race-*` profiles come from `terraform output
 -raw aws_config`. Account `166107811437`, region `eu-central-1` throughout.
 

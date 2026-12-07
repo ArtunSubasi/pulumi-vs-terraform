@@ -304,9 +304,9 @@ side.** Every spec change applies to both sides, and earlier runs are discarded 
   - Pulumi: `tsc` ok, offline `pulumi preview` (dummy credentials, `aws:skip*`) → 18 to create
   - Terraform: `init` + `validate` ok, offline `plan` (dummy credentials, `skip_*` override) → 17 to add.
     Lock files for arena, reference and setup cover linux/darwin amd64+arm64 and windows_amd64
-- [~] Step 3: `setup/` written. `validate` ok, offline `plan` → 10 to add in all three `apigateway_abac`
-  modes. Not applied; API Gateway ABAC still unverified
-- [~] Step 4: observer + SPA, verified in `--simulate` via curl. **Not seen on a screen yet**
+- [~] Step 3: `setup/` **applied** by the operator (2026-12-07). Test plan automated as
+  `scripts/race-iam-test` (one PASS/FAIL table, A1–A5 verdict); not run yet
+- [~] Step 4: observer + SPA, checked on screen by the operator in `--simulate` mode. Not yet against real resources
 - [x] Step 5: `race-prep`, `race-agent`, `race-start`, `race-nuke` (`--dry-run`), `race-reset`, `race-stats`.
   `race-prep tf|pulumi --skip-preflight` both build their run dir; tf inits from the offline mirror
 - [x] Egress: the registries and `*.execute-api.eu-central-1.amazonaws.com` pass the proxy
@@ -317,8 +317,7 @@ side.** Every spec change applies to both sides, and earlier runs are discarded 
 
 ### Next: needs the operator
 
-1. Admin SSO in `166107811437` → `setup/` apply, then the step-3 test plan in `setup/README.md`
-   (including the ABAC check)
-2. `race-agent-*` credentials → deploy both reference solutions, `./verify 5` green, `race-nuke`
-3. Observer on the beamer laptop at 960×540 and 640×360
-4. First rehearsal runs
+1. `scripts/race-iam-test` on the host (deploys and destroys both references, checks the fences
+   and API Gateway ABAC); record the result here
+2. Observer against the real stacks (`race-iam-test --keep`, then the observer with `race-observer`)
+3. First rehearsal runs
