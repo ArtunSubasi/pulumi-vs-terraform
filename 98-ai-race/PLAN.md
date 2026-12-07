@@ -149,7 +149,7 @@ scaffold, `src/`, `./verify`, and `.race/` with the checks and the operator scri
 starts the sandbox in it (`af run`). Inside, `.race/bin/race-prep <side>` resets to the tag,
 pre-warms and preflights, so every rehearsal starts from the same state. At the reveal,
 `race-stats` shows the agent's diff against the tag. (The older in-repo run dir `.race/<side>/`
-still works but the container sees the talk repo.)
+still works but the container sees the talk repo.) Operator guide: [`SANDBOX.md`](SANDBOX.md).
 
 **Agent run (`race-agent <tf|pulumi>`, by hand in each container):** interactive Claude Code
 (the TUI is what the audience glimpses) in the arena dir:

@@ -1,5 +1,9 @@
 # Agent credentials: SSO in a browserless container
 
+> **Outdated.** This account has no IAM Identity Center and the organization denies role
+> chaining. Current flow: Switch Role + `aws login --remote`, see
+> [`SANDBOX.md`](SANDBOX.md#2-credentials-in-each-sandbox).
+
 How each race container gets AWS credentials for **only** its restricted role
 (`race-agent-tf` / `race-agent-pulumi`) without an IAM user, without long-lived keys and
 without anything in the worktree. Run this by hand in each container's shell **before**
