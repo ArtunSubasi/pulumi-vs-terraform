@@ -111,6 +111,28 @@ git diff                         # the code itself (git status for new files)
 
 For the next rehearsal: login still valid → straight to step 3; otherwise step 2 again.
 
+## Updating an arena repo after a change
+
+`race-prep` resets to the tag `scaffold`, so copying new files into a sandbox does not stick:
+the `scaffold` commit itself has to be replaced. No sandbox restart and no new login needed,
+because the sandbox is a worktree of the host repo and shares its branches and tags.
+
+```bash
+# talk repo
+scripts/race-export tf --force                    # fresh export in tmp/ai-race-tf/
+
+# host, in the arena repo you moved
+git fetch <talk repo worktree>/tmp/ai-race-tf main
+git reset --hard FETCH_HEAD                       # main = new export
+git tag -f scaffold FETCH_HEAD
+
+# sandbox (by hand first, so the running race-prep does not overwrite itself)
+git reset --hard scaffold
+.race/bin/race-prep tf
+```
+
+Same for the Pulumi side with `ai-race-pulumi` / `pulumi`.
+
 ## What the agent can see
 
 The whole repo, including `.race/`. The SPEC tells it to use `./verify` and leave `verify`

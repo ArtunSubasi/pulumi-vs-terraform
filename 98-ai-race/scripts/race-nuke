@@ -57,8 +57,41 @@ guard() {
   return 1
 }
 
-# list <aws args...>: read-only call, prints whitespace-separated names; failure = fatal for the side.
-list() { aws --region "$RACE_REGION" --output text "$@" | tr '\t' '\n' | grep -v '^None$' | grep -v '^$' || true; }
+# Listings run in process substitutions (subshells), so they report failures through a file.
+list_failures=$(mktemp); trap 'rm -f "$list_failures"' EXIT
+
+# list <aws args...>: read-only call, prints one name per line. A failed call is reported and
+# counted (the resources it would have found stay behind), and prints nothing.
+list() {
+  local out
+  if ! out=$(aws --region "$RACE_REGION" --output text "$@" 2>&1); then
+    bad "listing failed: aws $1 $2: $(grep -m1 -E . <<<"$out" | cut -c1-200)"
+    echo x >> "$list_failures"
+    return 0
+  fi
+  tr '\t' '\n' <<<"$out" | grep -v '^None$' | grep -v '^$' || true
+}
+
+# race_roles: the side's IAM roles. iam:ListRoles needs more than the agent role may do (it
+# reveals every role and trust policy in the account), so without it fall back to the role
+# names SPEC.md prescribes.
+race_roles() {
+  local out name
+  if out=$(aws iam list-roles --output text --query "Roles[?starts_with(RoleName, '$PREFIX')].RoleName" 2>&1); then
+    tr '\t' '\n' <<<"$out" | grep -v '^None$' | grep -v '^$' || true
+    return 0
+  fi
+  if ! grep -qiE 'AccessDenied|not authorized' <<<"$out"; then
+    bad "listing failed: aws iam list-roles: $(grep -m1 -E . <<<"$out" | cut -c1-200)"
+    echo x >> "$list_failures"
+    return 0
+  fi
+  warn "no iam:ListRoles with these credentials: checking the SPEC role names only (other ${PREFIX}* roles need an admin run)"
+  for name in "${PREFIX}api-role" "${PREFIX}writer-role"; do
+    aws iam get-role --role-name "$name" >/dev/null 2>&1 && echo "$name"
+  done
+  return 0
+}
 
 tool_destroy() {
   local n; n=$(race_state_count)
@@ -129,7 +162,7 @@ sweep() {
       run aws iam detach-role-policy --role-name "$name" --policy-arn "$pol"
     done < <(list iam list-attached-role-policies --role-name "$name" --query 'AttachedPolicies[].PolicyArn')
     run aws iam delete-role --role-name "$name"
-  done < <(list iam list-roles --query "Roles[?starts_with(RoleName, '$p')].RoleName")
+  done < <(race_roles)
 }
 
 if [ "$dry" = 1 ]; then log "DRY RUN: nothing is changed"; fi
@@ -142,6 +175,7 @@ for s in "${sides[@]}"; do
   sweep
 done
 
+failures=$((failures + $(wc -l < "$list_failures")))
 echo
 if [ "$failures" = 0 ]; then
   if [ "$dry" = 1 ]; then ok "race-nuke dry run done"; else ok "race-nuke done"; fi
