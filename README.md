@@ -66,6 +66,27 @@ make check ONLY="02 05"   # any target can be limited to some showcases
 **Before going on stage:** `make reset-live && make prep && make check && make reset`, then
 `source scripts/env.sh` in each terminal. After that, nothing needs the network.
 
+### Opening banner
+
+Instead of a title slide, the talk opens with an animated retro ASCII version of the event
+banner: a fake "loading slides… 0%" intro, then the skyline with a waving checkered flag,
+"IT-TAGE 2026" and the talk title. Plain Node.js, no dependencies.
+
+```bash
+node banner.mjs              # intro, then the banner
+node banner.mjs --no-intro   # straight to the banner
+node banner.mjs --frame 20   # print one still frame (no colors) and exit
+```
+
+Keys: `Space` skips the intro, `r` restarts, `q` quits.
+
+- **Terminal size:** at least **68×27** characters, otherwise it shows a "too small" hint.
+  Check this with the font size you'll use on the projector.
+- **Truecolor** (24-bit) terminal required: iTerm2, Windows Terminal, Ghostty, Kitty,
+  WezTerm, the IntelliJ / VS Code terminal. macOS Terminal.app only from macOS 26.
+- A monospace font with box-drawing and block characters (`█ ▀ ▪ ┌ │`) is assumed; any
+  common coding font has them.
+
 ### Pulumi passphrase
 
 Pulumi encrypts secrets with a per-stack key, and with the local file backend that key
