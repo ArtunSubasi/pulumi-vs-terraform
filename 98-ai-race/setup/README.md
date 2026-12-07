@@ -51,6 +51,10 @@ State is local (`terraform.tfstate`, git-ignored at the repo root). Keep it on t
 is needed to change or destroy the roles later (`terraform destroy` after the talk, after
 `race-nuke`).
 
+**Non-SSO operator role:** the default trust only admits `AWSReservedSSO_*` permission sets.
+This account's operator role is `CrewSandboxArtunSubasi`, so `terraform.tfvars` (committed) sets
+`operator_principal_arns` to it. Check yours with `aws sts get-caller-identity --profile me`.
+
 Variables (all have defaults): `account_id`, `region`, `operator_principal_arns` (ArnLike
 patterns on `aws:PrincipalArn`; the default admits **any** permission set in the account,
 with and without the region segment in the role path), `source_profile` (for the generated

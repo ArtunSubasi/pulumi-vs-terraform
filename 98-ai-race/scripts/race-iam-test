@@ -105,8 +105,10 @@ log "Preflight"
 for c in aws terraform pulumi node npm jq; do command -v "$c" >/dev/null || die "$c not found"; done
 [ -n "${PULUMI_CONFIG_PASSPHRASE:-}" ] || die "PULUMI_CONFIG_PASSPHRASE is not set (any value works, e.g. export PULUMI_CONFIG_PASSPHRASE=race)"
 for p in "$ME" race-agent-tf race-agent-pulumi race-observer; do
-  arn=$(aws sts get-caller-identity --profile "$p" --query Arn --output text 2>&1) || die "profile $p does not work: $(first_line "$arn")
-  Admin: aws sso login --profile $ME. Race profiles: cd setup && terraform output -raw aws_config >> ~/.aws/config"
+  arn=$(aws sts get-caller-identity --profile "$p" --query Arn --output text 2>&1) || die "profile $p does not work:
+  $arn
+  Admin: aws sso login --profile $ME. Race profiles: cd setup && terraform output -raw aws_config >> ~/.aws/config
+  AssumeRole denied: the trust policy only admits setup's operator_principal_arns (see setup/README.md)"
   ok "$p -> $arn"
 done
 # The mode setup/ was applied with: --abac wins, then setup/*.tfvars, then the default.
