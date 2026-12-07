@@ -317,7 +317,7 @@ side.** Every spec change applies to both sides, and earlier runs are discarded 
 - [x] Step 5: `race-prep`, `race-agent`, `race-start`, `race-nuke` (`--dry-run`), `race-reset`, `race-stats`.
   `race-prep tf|pulumi --skip-preflight` both build their run dir; tf inits from the offline mirror
 - [x] Egress: the registries and `*.execute-api.eu-central-1.amazonaws.com` pass the proxy
-- [ ] Not tested against LocalStack (not reachable at `$LOCALSTACK_HOST`) or AWS (no credentials yet)
+- [ ] Not tested against LocalStack (not reachable at `$LOCALSTACK_HOST`). AWS: tested on the host, not yet from inside a container
 - Known: `.cache/cli.tfrc` holds a macOS host path, so the 01–08 offline mirror doesn't work inside
   the container (`race-prep` writes its own tfrc). The mirror (`.cache/`, git-ignored) now also has
   aws 6.71.0 for linux_arm64/amd64
