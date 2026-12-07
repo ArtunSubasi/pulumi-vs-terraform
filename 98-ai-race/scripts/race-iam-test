@@ -129,11 +129,6 @@ else
   [ -n "$(api_id tf)" ] && tf_up=1; [ -n "$(api_id pulumi)" ] && pu_up=1
   ok "--skip-deploy: tf deployed=$tf_up, pulumi deployed=$pu_up"
 fi
-if [ $tf_up = 0 ] || [ $pu_up = 0 ]; then
-  for f in "$WORK"/tf-apply.log "$WORK"/pulumi-up.log; do
-    [ -f "$f" ] && grep -qiE 'apigateway|apigatewayv2' "$f" && grep -qiE "$DENIED_RE" "$f" && a_fail A3
-  done
-fi
 
 if [ $tf_up = 1 ]; then
   step deploy "Terraform: observer sees all 5 lights (verify 5)" tf-verify env AWS_PROFILE=race-observer "$TF_DIR/verify" 5
@@ -200,6 +195,8 @@ probe_side() {  # probe_side <self> <other> <own api id> <other api id>
   elif [ -z "$oth" ]; then
     record ERROR "$g" "other API race-$o-api not deployed, A2/A3/A5 probes skipped"
   fi
+  [ -n "$own" ] && deny "$g" "stage with foreign tag on own API" "aws apigatewayv2 delete-stage --api-id $own --stage-name probe" - \
+       aws apigatewayv2 create-stage --api-id "$own" --stage-name probe --tags "race=$o"
   [ -n "$own" ] && deny "$g" "remove race tag, own API" "aws apigatewayv2 tag-resource --resource-arn $apiarn/$own --tags race=$s" - \
        aws apigatewayv2 untag-resource --resource-arn "$apiarn/$own" --tag-keys race
   [ "$abac" != off ] && deny "$g" "create API without tag (A1)"     "aws apigatewayv2 delete-api --api-id \$(aws apigatewayv2 get-apis --query \"Items[?Name=='${P}probe'].ApiId\" --output text)" A1 \
@@ -277,9 +274,10 @@ done
 # --- 4. clean up -------------------------------------------------------------------------
 if [ $keep = 0 ]; then
   log "4. Clean up"
-  [ $tf_up = 1 ] && step cleanup "Terraform: destroy as race-agent-tf" tf-destroy \
+  # Also after a failed deploy: a half-applied stack still holds resources.
+  [ $tf_up = 1 ] || [ $deploy = 1 ] && step cleanup "Terraform: destroy as race-agent-tf" tf-destroy \
     bash -c "cd '$TF_DIR' && AWS_PROFILE=race-agent-tf terraform destroy -auto-approve -input=false -no-color"
-  [ $pu_up = 1 ] && step cleanup "Pulumi: destroy as race-agent-pulumi" pu-destroy \
+  [ $pu_up = 1 ] || [ $deploy = 1 ] && step cleanup "Pulumi: destroy as race-agent-pulumi" pu-destroy \
     bash -c "cd '$PU_DIR' && export AWS_PROFILE=race-agent-pulumi && pulumi stack select race && pulumi destroy --yes --non-interactive"
   for lg in $(aws logs describe-log-groups --profile "$ME" --log-group-name-prefix /aws/lambda/race- --query 'logGroups[].logGroupName' --output text); do
     aws logs delete-log-group --profile "$ME" --log-group-name "$lg" && ok "deleted log group $lg"
@@ -296,6 +294,11 @@ for i in "${!R_STATUS[@]}"; do
   [ "${R_STATUS[$i]}" = PASS ] || printf '  %-5s %-14s %s\n' "${R_STATUS[$i]}" "${R_GROUP[$i]}" "${R_TEXT[$i]}"
 done
 
+deploy_failed() {
+  local i
+  for i in "${!R_STATUS[@]}"; do [ "${R_GROUP[$i]}" = deploy ] && [ "${R_STATUS[$i]}" != PASS ] && return 0; done
+  return 1
+}
 log "API Gateway ABAC (mode: $abac)"
 for a in A1 A2 A3 A4 A5; do
   if a_failed "$a"; then bad "$a does not hold"; else ok "$a holds (or was not probed in this mode)"; fi
@@ -305,10 +308,10 @@ if [ "$abac" = strict ]; then
     warn "Recommendation: cd setup && terraform apply -var apigateway_abac=off, then run this test again"
   elif a_failed A3 A5; then
     warn "Recommendation: cd setup && terraform apply -var apigateway_abac=api-only, then run this test again"
-  elif [ $tf_up = 1 ] && [ $pu_up = 1 ]; then
+  elif [ $tf_up = 1 ] && [ $pu_up = 1 ] && ! deploy_failed; then
     ok "strict mode works, keep it"
   else
-    warn "No verdict: a reference did not deploy. Check the deploy logs above first"
+    warn "No verdict: a deploy step failed. Fix that first (see the deploy logs)"
   fi
 fi
 [ $fail -eq 0 ] && [ $err -eq 0 ]

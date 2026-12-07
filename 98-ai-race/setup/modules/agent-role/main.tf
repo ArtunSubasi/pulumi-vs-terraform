@@ -228,6 +228,23 @@ data "aws_iam_policy_document" "allow" {
     }
   }
 
+  # Tags in a create request (CreateStage, ...) are authorized as the named action
+  # apigateway:TagResource on the new resource's path, e.g. /apis/<id>/stages. Only the own tag.
+  statement {
+    sid       = "ApiGatewayTagOnCreate"
+    actions   = ["apigateway:TagResource"]
+    resources = [local.arn.apis, local.arn.api]
+
+    dynamic "condition" {
+      for_each = local.abac ? [1] : []
+      content {
+        test     = "StringEquals"
+        variable = "aws:RequestTag/race"
+        values   = [var.tag]
+      }
+    }
+  }
+
   # Tag/untag (tag drift repair) only on resources that already carry the own tag.
   statement {
     sid       = "ApiGatewayTagOwn"
@@ -301,7 +318,7 @@ data "aws_iam_policy_document" "deny" {
   statement {
     sid       = "DenyForeignRaceTag"
     effect    = "Deny"
-    actions   = ["apigateway:POST", "apigateway:PUT", "apigateway:PATCH"]
+    actions   = ["apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:TagResource"]
     resources = [local.arn.apis, local.arn.api, local.arn.tags]
 
     condition {

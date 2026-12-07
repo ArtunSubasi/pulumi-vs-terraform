@@ -1,0 +1,2 @@
+# Per-run Pulumi stack config (encryption salt), created by pulumi stack init
+Pulumi.race.yaml
