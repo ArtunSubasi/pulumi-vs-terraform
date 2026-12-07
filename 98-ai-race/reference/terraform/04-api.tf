@@ -36,4 +36,9 @@ resource "aws_lambda_permission" "apigateway" {
   function_name = aws_lambda_function.api.function_name
   principal     = "apigateway.amazonaws.com"
   source_arn    = "${aws_apigatewayv2_api.api.execution_arn}/*/*"
+
+  # A replaced function keeps its name but loses its resource policy: recreate the permission.
+  lifecycle {
+    replace_triggered_by = [aws_lambda_function.api]
+  }
 }

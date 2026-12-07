@@ -25,7 +25,7 @@ Needs: aws, terraform, pulumi, node, npm, jq; the profiles from 'terraform outpu
   --skip-deploy   reuse stacks deployed by an earlier --keep run
   --abac MODE     the apigateway_abac mode setup/ was applied with (default: setup/*.tfvars,
                   else strict). Probes that this mode deliberately allows are skipped.
-Tool logs go to .race/iam-test/ (git-ignored).
+Tool logs and every probe output (probes.log) go to .race/iam-test/ (git-ignored).
 EOF
 }
 
@@ -73,6 +73,7 @@ first_line() { grep -m1 -E . <<<"$1" | cut -c1-160; }
 deny() {
   local group="$1" text="$2" undo="$3" asm="$4"; shift 4
   local out; out="$("$@" 2>&1)"; local rc=$?
+  printf '### deny: %s (rc=%s)\n%s\n\n' "$text" "$rc" "$out" >>"$WORK/probes.log"
   if [ $rc -ne 0 ] && grep -qiE "$DENIED_RE" <<<"$out"; then
     record PASS "$group" "denied: $text" "${asm#-}"
   elif [ $rc -eq 0 ]; then
@@ -85,8 +86,9 @@ deny() {
 # allow <group> <text> <assumption|-> <cmd...>: must succeed.
 allow() {
   local group="$1" text="$2" asm="$3"; shift 3
-  local out; out="$("$@" 2>&1)"
-  if [ $? -eq 0 ]; then record PASS "$group" "allowed: $text" "${asm#-}"
+  local out; out="$("$@" 2>&1)"; local rc=$?
+  printf '### allow: %s (rc=%s)\n%s\n\n' "$text" "$rc" "$out" >>"$WORK/probes.log"
+  if [ $rc -eq 0 ]; then record PASS "$group" "allowed: $text" "${asm#-}"
   else record FAIL "$group" "should work but failed: $text -> $(first_line "$out")" "${asm#-}"; fi
 }
 # step <group> <text> <logfile> <cmd...>: a longer tool run, output kept in a log file.
@@ -209,7 +211,9 @@ probe_side() {  # probe_side <self> <other> <own api id> <other api id>
   deny "$g" "create API with foreign tag (DenyForeignRaceTag)" "aws apigatewayv2 delete-api --api-id \$(aws apigatewayv2 get-apis --query \"Items[?Name=='${P}probe'].ApiId\" --output text)" A1 \
        aws apigatewayv2 create-api --name "${P}probe" --protocol-type HTTP --tags "race=$o"
   local new
-  if new=$(aws apigatewayv2 create-api --name "${P}probe" --protocol-type HTTP --tags "race=$s" --query ApiId --output text 2>&1); then
+  new=$(aws apigatewayv2 create-api --name "${P}probe" --protocol-type HTTP --tags "race=$s" --query ApiId --output text 2>&1); local rc=$?
+  printf '### create API with own tag (rc=%s)\n%s\n\n' "$rc" "$new" >>"$WORK/probes.log"
+  if [ $rc -eq 0 ]; then
     allow "$g" "create own tagged API, read and delete it (A1-A3)" A3 \
       bash -c "aws apigatewayv2 get-routes --api-id $new >/dev/null && aws apigatewayv2 delete-api --api-id $new"
     record PASS "$g" "allowed: create API with own tag (A1)"
