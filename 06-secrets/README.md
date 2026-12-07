@@ -4,8 +4,8 @@
 to a `.env` file and combined into a connection string. Then follow the secrets: CLI
 output, outputs, config files and state.
 **Time:** 4 min.
-**Live typing:** Terraform: the sensitive output (4 lines). Pulumi: reading the secret,
-two derived outputs, one `pulumi.secret()` (5 lines).
+**Show:** Terraform: the sensitive output. Pulumi: reading the secret, two derived
+outputs, one `pulumi.secret()`.
 
 | | Terraform | Pulumi |
 |---|---|---|
@@ -17,13 +17,13 @@ two derived outputs, one `pulumi.secret()` (5 lines).
 | Derived values | sensitivity propagates through expressions | secretness propagates through `apply`, `interpolate`… |
 | Never stored | `ephemeral` resources + write-only attributes (1.10/1.11) | (no direct equivalent: secrets are stored, encrypted) |
 
-## Terraform (`terraform/live`)
+## Terraform (`terraform/`)
 
 ```bash
-cd 06-secrets/terraform/live
+cd 06-secrets/terraform
 export TF_VAR_api_token='tok-s3cr3t-demo'
 terraform init
-# LIVE: output "connection_string" with sensitive = true
+# Show: output "connection_string" with sensitive = true
 terraform apply -auto-approve       # connection_string = <sensitive>; ephemeral...: Opening/Closing
 terraform output                    # <sensitive>
 terraform output -json              # ...and there it is, in clear text
@@ -35,16 +35,16 @@ grep -c bootstrap terraform.tfstate # 0: the ephemeral password never reaches st
 terraform destroy -auto-approve
 ```
 
-## Pulumi (`pulumi/live`)
+## Pulumi (`pulumi/`)
 
 ```bash
-cd 06-secrets/pulumi/live
+cd 06-secrets/pulumi
 pulumi stack init dev
 pulumi config set apiToken tok-s3cr3t-demo            # oops, forgot --secret…
 pulumi preview                                        # → "must be encrypted as it's secret" (schema in Pulumi.yaml)
 pulumi config set --secret apiToken tok-s3cr3t-demo
 cat Pulumi.dev.yaml                                   # secure: v1:...
-# LIVE: requireSecret, connectionString, tokenLength, adminUser
+# Show: requireSecret, connectionString, tokenLength, adminUser
 pulumi up --yes                                       # every output: [secret]
 pulumi stack output --show-secrets
 grep -c 's3cr3t' .pulumi-state/.pulumi/stacks/secrets/dev.json   # 0
@@ -53,10 +53,10 @@ cat out/.env                                          # the file itself is plain
 pulumi destroy --yes && pulumi stack rm dev --yes
 ```
 
-## OpenTofu (`opentofu/final`) — state encryption
+## OpenTofu (`opentofu/`) — state encryption
 
 ```bash
-cd 06-secrets/opentofu/final
+cd 06-secrets/opentofu
 export TF_VAR_state_passphrase='a long passphrase, 16+ chars'   # needed for EVERY command, init too
 tofu init && tofu apply -auto-approve
 head -c 300 terraform.tfstate       # {"meta":{"key_provider.pbkdf2.passphrase":…},"encrypted_data":"…"}

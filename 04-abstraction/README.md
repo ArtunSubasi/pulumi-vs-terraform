@@ -4,8 +4,8 @@
 password, a JSON config file, a TLS key for public services only, and one zip bundling all
 configs. Then compare how loops, conditionals, nested blocks and reuse are expressed.
 **Time:** 7 min (the longest core block, and the one with the most audience questions).
-**Live typing:** Terraform: the `dynamic` block + the `count` conditional (8 lines).
-Pulumi: the config JSON (pitfall first, then the fix) + the `if` (9 lines).
+**Show:** Terraform: the `dynamic` block + the `count` conditional. Pulumi: the config
+JSON (break it on purpose to show the pitfall, then restore) + the `if`.
 
 | Concept | Terraform | Pulumi (TypeScript) |
 |---|---|---|
@@ -17,13 +17,13 @@ Pulumi: the config JSON (pitfall first, then the fix) + the `if` (9 lines).
 | Serialize | `jsonencode()` — values are known or unknown | `pulumi.jsonStringify()` — **not** `JSON.stringify()` |
 | Addresses | `module.service["api"].local_file.config` | URN `…::demo:index:Service$local:index/file:File::api-config` |
 
-## Terraform (`terraform/live`)
+## Terraform (`terraform/`)
 
 ```bash
-cd 04-abstraction/terraform/live
+cd 04-abstraction/terraform
 # Tour: main.tf (variable "services", module for_each, archive_file), modules/service/main.tf
-# LIVE: modules/service/main.tf — count = var.public ? 1 : 0
-# LIVE: main.tf — dynamic "source" { for_each = module.service ... }
+# Show: modules/service/main.tf — count = var.public ? 1 : 0
+# Show: main.tf — dynamic "source" { for_each = module.service ... }
 terraform init                 # local modules get installed too
 terraform apply -auto-approve
 terraform state list           # module.service["api"].tls_private_key.this[0], ...
@@ -31,18 +31,18 @@ unzip -l out/bundle.zip
 terraform destroy -auto-approve
 ```
 
-## Pulumi (`pulumi/live`)
+## Pulumi (`pulumi/`)
 
 ```bash
-cd 04-abstraction/pulumi/live
+cd 04-abstraction/pulumi
 pulumi stack init dev
 # Tour: service.ts (ComponentResource, typed args), index.ts (loop, archive)
-# LIVE: service.ts — this.config = JSON.stringify({ ..., db_password: db.result })
-#       It compiles. Wrap it as pulumi.output(JSON.stringify(...)) for the type.
+# Show: service.ts — if (args.public) { new tls.PrivateKey(...) }
+# Edit: service.ts — pulumi.jsonStringify({ ... }) → pulumi.output(JSON.stringify({ ... }))
+#       It compiles.
 pulumi up --yes
 cat out/api.json               # "db_password": "Calling [toJSON] on an [Output<T>] is not supported..."
-# LIVE: fix → pulumi.jsonStringify({ ... })
-# LIVE: if (args.public) { new tls.PrivateKey(...) }
+git restore service.ts         # back to pulumi.jsonStringify
 pulumi up --yes
 cat out/api.json               # the real password
 pulumi stack --show-urns       # parent/child tree under demo:index:Service

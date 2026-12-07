@@ -26,13 +26,11 @@ showcases() {
   done
 }
 
-# Terraform root modules: <showcase>/terraform/{final,live}
+# Terraform root modules: <showcase>/terraform
 tf_projects() {
   local s v
   for s in $(showcases); do
-    for v in ${VARIANTS:-final live}; do
-      [ -d "$s/terraform/$v" ] && echo "$s/terraform/$v"
-    done
+    [ -d "$s/terraform" ] && echo "$s/terraform"
     # Directory-per-environment roots (05): <showcase>/terraform/env-per-directory/<env>
     for v in "$s"/terraform/env-per-directory/*/; do
       v="${v%/}"
@@ -41,24 +39,20 @@ tf_projects() {
   done
 }
 
-# OpenTofu-only examples: <showcase>/opentofu/{final,live}
+# OpenTofu-only examples: <showcase>/opentofu
 tofu_projects() {
-  local s v
+  local s
   for s in $(showcases); do
-    for v in ${VARIANTS:-final live}; do
-      [ -d "$s/opentofu/$v" ] && echo "$s/opentofu/$v"
-    done
+    [ -d "$s/opentofu" ] && echo "$s/opentofu"
   done
 }
 
-# Pulumi projects: every Pulumi.yaml below <showcase>/pulumi/{final,live}
+# Pulumi projects: every Pulumi.yaml below <showcase>/pulumi
 pulumi_projects() {
-  local s v
+  local s
   for s in $(showcases); do
-    for v in ${VARIANTS:-final live}; do
-      [ -d "$s/pulumi/$v" ] || continue
-      find "$s/pulumi/$v" -name Pulumi.yaml -not -path '*/node_modules/*' -exec dirname {} \; | sort
-    done
+    [ -d "$s/pulumi" ] || continue
+    find "$s/pulumi" -name Pulumi.yaml -not -path '*/node_modules/*' -exec dirname {} \; | sort
   done
 }
 

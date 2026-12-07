@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run every final/ project end to end: init → validate → apply → (tests) → destroy.
+# Run every project end to end: init → validate → apply → (tests) → destroy.
 # Use it after `make prep` to prove the demo works before going on stage.
 #
 #   ONLY="02 05" scripts/check.sh     # just these showcases
@@ -11,7 +11,6 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 use_mirror
 export PULUMI_SKIP_UPDATE_CHECK=true
-export VARIANTS=final
 
 # Secret inputs the check has to provide (typed by hand on stage, see the READMEs).
 # Keys are showcase dirs, values are space-separated names. Values are random per run.

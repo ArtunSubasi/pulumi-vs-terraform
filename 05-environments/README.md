@@ -3,8 +3,8 @@
 **Goal:** one codebase, two environments (`dev`: 1 instance, debug logging; `prod`:
 3 instances), each with its own state.
 **Time:** 4 min.
-**Live typing:** Terraform: `envs/prod.tfvars` + a precondition (8 lines). Pulumi: reading
-config + a loop (5 lines). `Pulumi.prod.yaml` is created by commands.
+**Show:** Terraform: `envs/prod.tfvars` + a precondition. Pulumi: reading config + a loop.
+`Pulumi.prod.yaml` is created by commands.
 
 | | Terraform | Pulumi |
 |---|---|---|
@@ -16,17 +16,16 @@ config + a loop (5 lines). `Pulumi.prod.yaml` is created by commands.
 | State | `terraform.tfstate.d/<workspace>/` | one checkpoint per stack |
 | Cross-env reads | `terraform_remote_state` data source | `new pulumi.StackReference("org/project/stack")` |
 
-## Terraform (`terraform/live`)
+## Terraform (`terraform/`)
 
 ```bash
-cd 05-environments/terraform/live
+cd 05-environments/terraform
 terraform init
 terraform workspace new dev
 terraform apply -var-file=envs/dev.tfvars -auto-approve
-# LIVE: envs/prod.tfvars
+# Show: envs/prod.tfvars
 terraform workspace new prod
-terraform plan -var-file=envs/dev.tfvars     # the classic mistake: dev values in the prod workspace…
-# LIVE: the precondition in main.tf
+# Show: the precondition in main.tf, then make the classic mistake: dev values in the prod workspace…
 terraform plan -var-file=envs/dev.tfvars     # → Error: Resource precondition failed
 terraform apply -var-file=envs/prod.tfvars -auto-approve
 ls terraform.tfstate.d/ out/
@@ -62,12 +61,12 @@ Each directory has its own `init`, so you can't run with the wrong backend or va
 pick the environment with `cd`. The cost: every new environment is another directory, and
 a new module input has to be wired into every env's `main.tf`.
 
-## Pulumi (`pulumi/live`)
+## Pulumi (`pulumi/`)
 
 ```bash
-cd 05-environments/pulumi/live
+cd 05-environments/pulumi
 cat Pulumi.yaml Pulumi.dev.yaml    # schema + committed dev values (plain, no secrets)
-# LIVE: index.ts — config.requireNumber("instanceCount"), config.require("logLevel"), the loop
+# Show: index.ts — config.requireNumber("instanceCount"), config.require("logLevel"), the loop
 pulumi stack init dev && pulumi up --yes
 pulumi stack init prod
 pulumi config set instanceCount three        # wrong type…
@@ -82,7 +81,7 @@ pulumi destroy --yes -s dev  && pulumi stack rm dev  --yes --preserve-config
 ```
 
 `make reset` restores the committed `Pulumi.dev.yaml` (`stack init` adds an
-`encryptionsalt` to it) and deletes the uncommitted `Pulumi.prod.yaml` in `live/`.
+`encryptionsalt` to it) and deletes the uncommitted `Pulumi.prod.yaml`.
 
 ## Talking points
 

@@ -4,8 +4,7 @@
 port, the connection string uses the generated password, and invalid input is rejected.
 No real resources, no network, a few seconds per run.
 **Time:** 5 min.
-**Live typing:** one negative test per tool: Terraform `run` block (9 lines), vitest
-`it(...)` (3 lines).
+**Show:** one negative test per tool: Terraform `run` block, vitest `it(...)`.
 
 | | Terraform | Pulumi (TypeScript) |
 |---|---|---|
@@ -18,26 +17,24 @@ No real resources, no network, a few seconds per run.
 | Assertions | `assert { condition, error_message }` | `expect(...)`, everything vitest/Jest offers |
 | Read a value | direct: `local_file.config.content` | unwrap `Output<T>` with `.apply()` (helper `valueOf`) |
 
-## Terraform (`terraform/live`)
+## Terraform (`terraform/`)
 
 ```bash
-cd 08-testing/terraform/live
+cd 08-testing/terraform
 cat tests/service.tftest.hcl     # mock_provider, override_resource, run blocks
+# Show: run "rejects_uppercase_name" { command = plan, variables { name = "Billing" }, expect_failures = [var.name] }
 terraform init
-terraform test                   # 3 passed
-# LIVE: run "rejects_uppercase_name" { command = plan, variables { name = "Billing" }, expect_failures = [var.name] }
 terraform test                   # 4 passed
-# Show a failure: change the validation to `var.port >= 10` → "Missing expected failure"
+# Show a failure: change the validation to `var.port >= 10` → "Missing expected failure", then git restore
 ```
 
-## Pulumi (`pulumi/live`)
+## Pulumi (`pulumi/`)
 
 ```bash
-cd 08-testing/pulumi/live
+cd 08-testing/pulumi
 cat service.test.ts              # setMocks, valueOf, describe/it
-npm test                         # 3 passed (vitest)
-# LIVE: it("rejects uppercase names", () => expect(() => new Service("Billing", { port: 9000 })).toThrow(/lowercase/))
-npm test                         # 4 passed
+# Show: it("rejects uppercase names", () => expect(() => new Service("Billing", { port: 9000 })).toThrow(/lowercase/))
+npm test                         # 4 passed (vitest)
 npx vitest                       # watch mode: tests re-run on save, nice in the IDE
 ```
 

@@ -3,8 +3,9 @@
 **Goal:** what a new project looks like on day one. Terraform starts from two hand-written
 files. Pulumi starts from a generator and a Node.js project.
 **Time:** 3 min (1.5 min per tool).
-**Live typing:** Terraform: `versions.tf` + `main.tf` (~12 lines). Pulumi: `pulumi new`, two
-lines of `backend:` and one resource.
+**Show:** Terraform: `versions.tf` + `main.tf` (~12 lines). Pulumi: run `pulumi new` in a
+scratch dir to show the generated project, then switch to `pulumi/` (two lines of `backend:`
+and one resource on top of the template).
 
 | | Terraform | Pulumi |
 |---|---|---|
@@ -15,19 +16,19 @@ lines of `backend:` and one resource.
 | Environment | (default) workspace | stack `dev` → `Pulumi.dev.yaml` |
 | State | `terraform.tfstate` (local backend by default) | backend chosen at login or in `Pulumi.yaml` (here: `./.pulumi-state`) |
 
-## Terraform (`terraform/live`)
+## Terraform (`terraform/`)
 
 ```bash
-cd 01-bootstrap/terraform/live
-# LIVE: versions.tf — terraform { required_version, required_providers { random } }
-# LIVE: main.tf — resource "random_pet" "server" + output
-terraform init                 # downloads the provider, writes .terraform.lock.hcl
+cd 01-bootstrap/terraform
+# Show: versions.tf — terraform { required_version, required_providers { random } }
+# Show: main.tf — resource "random_pet" "server" + output
+terraform init                 # installs the provider, checks it against .terraform.lock.hcl
 ls -a; cat .terraform.lock.hcl
 terraform apply -auto-approve
 terraform destroy -auto-approve
 ```
 
-`final/` has the same two files plus a committed lock file with hashes for five platforms
+The lock file is committed, with hashes for five platforms
 (`terraform providers lock -platform=…`).
 
 **Mirror vs. registry:** with `source scripts/env.sh`, `init` installs from the offline mirror
@@ -36,29 +37,37 @@ this platform. With network, `unset TF_CLI_CONFIG_FILE` first: you get
 `(signed by HashiCorp)` and the full hashes. The difference is a talking point in itself:
 the lock file is the supply-chain record.
 
-## Pulumi (`pulumi/live` — doesn't exist yet, `pulumi new` creates it)
+## Pulumi (`pulumi/`)
+
+First the generator, in a throwaway directory (`pulumi new` refuses a non-empty target):
 
 ```bash
-cd 01-bootstrap/pulumi
-pulumi new typescript --name bootstrap --dir live --generate-only --yes   # add --offline without network
-cd live
+cd "$(mktemp -d)"
+pulumi new typescript --name bootstrap --generate-only --yes   # add --offline without network
 ls -a                          # Pulumi.yaml, package.json, tsconfig.json, index.ts, .gitignore
 cat Pulumi.yaml                # name, runtime: nodejs, packagemanager: npm
-# LIVE: append to Pulumi.yaml:
+```
+
+Then the finished project, which is that template plus `backend:`, `@pulumi/random` and one
+resource:
+
+```bash
+cd -                           # back to the repo root
+cd 01-bootstrap/pulumi
+# Show: Pulumi.yaml — the appended
 #   backend:
 #     url: file://./.pulumi-state
-mkdir .pulumi-state
-npm install --prefer-offline
-npm install --prefer-offline @pulumi/random
-# LIVE: index.ts — new random.RandomPet("server", { length: 2 }) + export
+# Show: package.json — @pulumi/random next to @pulumi/pulumi
+# Show: index.ts — new random.RandomPet("server", { length: 2 }) + export
 pulumi stack init dev          # passphrase prompt → Pulumi.dev.yaml gets an encryptionsalt
 pulumi up --yes
-pulumi destroy --yes
+pulumi destroy --yes && pulumi stack rm dev --yes
 ```
 
 ### Optional beat: "Where does the state go?" (~1 min)
 
-Before typing the `backend:` lines, ask the CLI where it would write. This shows the lookup
+Do this in the scratch dir from `pulumi new`, before it has `backend:` lines: ask the CLI
+where it would write. This shows the lookup
 order `PULUMI_BACKEND_URL` → `backend.url` in `Pulumi.yaml` → machine-wide `pulumi login`.
 Precondition: no machine-wide login (`pulumi logout`), and no `PULUMI_BACKEND_URL` in the shell.
 
@@ -72,7 +81,7 @@ pulumi whoami -v               # Backend URL: file://~
 pulumi logout                  # undo, or every other project on this laptop uses it too
 
 # Option B — per project (what the rest of the demo uses)
-# LIVE: append backend: url: file://./.pulumi-state to Pulumi.yaml (see above), mkdir .pulumi-state
+# append backend: url: file://./.pulumi-state to Pulumi.yaml (as in 01-bootstrap/pulumi), mkdir .pulumi-state
 pulumi whoami -v               # Backend URL: file://./.pulumi-state
 pulumi stack init dev          # passphrase prompt, no login
 ```
@@ -100,8 +109,6 @@ Skip B and whatever login the laptop happens to have decides: that's the inciden
 Without `--generate-only`, `pulumi new` also runs `npm install` and creates the stack in one
 go. That's faster, but it needs the backend to be decided first, either by a `pulumi login`
 or with `PULUMI_BACKEND_URL`.
-
-`make reset-live` deletes `pulumi/live` again.
 
 ## Talking points
 

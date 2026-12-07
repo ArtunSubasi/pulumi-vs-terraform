@@ -4,7 +4,7 @@
 most: Terraform reads the real world before every plan, and Pulumi trusts its state unless
 you ask it to refresh.
 **Time:** 4 min.
-**Live typing:** one `aws_s3_bucket` resource + output per tool. The rest is commands.
+**Show:** one `aws_s3_bucket` resource + output per tool. The rest is commands.
 **Needs:** AWS credentials and `AWS_REGION` in both terminals. Open the S3 console in a browser
 tab beforehand. Both buckets show up when you search for `state-refresh`.
 
@@ -21,11 +21,11 @@ tab beforehand. Both buckets show up when you search for `state-refresh`.
 **The tamper step (both tools):** S3 console → the bucket → *Properties* → *Tags* → *Edit* →
 change `env` from `dev` to `prod` → *Save changes*.
 
-## Terraform (`terraform/live`)
+## Terraform (`terraform/`)
 
 ```bash
-cd 03-state-refresh/terraform/live
-# LIVE: aws_s3_bucket "demo" + output
+cd 03-state-refresh/terraform
+# Show: aws_s3_bucket "demo" + output
 terraform apply -auto-approve  # bucket tf-state-refresh-<timestamp>
 cat terraform.tfstate          # JSON, and look: "result": "<the password in clear text>"
 terraform state list
@@ -43,12 +43,12 @@ An in-place diff, not a replacement: the bucket keeps its identity (its name), o
 attribute changed. Deleting the bucket in the console instead shows the other kind of drift:
 "has been deleted" → 1 to add.
 
-## Pulumi (`pulumi/live`)
+## Pulumi (`pulumi/`)
 
 ```bash
-cd 03-state-refresh/pulumi/live
+cd 03-state-refresh/pulumi
 pulumi stack init dev
-# LIVE: new aws.s3.Bucket("pulumi-state-refresh", ...) + export
+# Show: new aws.s3.Bucket("pulumi-state-refresh", ...) + export
 pulumi up --yes                # bucket pulumi-state-refresh-<7 random chars>
 pulumi stack export            # JSON checkpoint; "result": { "ciphertext": "v1:..." }
 pulumi stack --show-urns

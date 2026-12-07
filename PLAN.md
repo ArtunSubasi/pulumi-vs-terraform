@@ -19,25 +19,23 @@ Working plan for the demo repository. Everything in English.
 - **IDE:** JetBrains IntelliJ IDEA Ultimate.
 - **Tone:** neutral. The code shows the trade-offs, and any verdict is given verbally.
 
-## Two versions per showcase
+## One version per showcase
 
 ```
 NN-topic/
   README.md            # talking points, commands, time budget, OpenTofu "good to know"
-  terraform/
-    final/             # ready to run — prep + cheat sheet
-    live/              # 60–90% done, blanks marked with  # LIVE: <hint>
+  terraform/           # ready to run — shown on stage, handout for the audience
   pulumi/
-    final/
-    live/              # blanks marked with  // LIVE: <hint>
 ```
 
-- **Size of the blanks:** each `live/` gap should be about 5–10 lines per tool per
-  showcase, so it can be typed in about 2 minutes.
-- **Verify by diff:** `diff -r final live` shows exactly what will be typed live.
+- **Walk through, don't type** (decided 2026-12-07, after giving the talk): there used to be
+  a `live/` copy with 5–10 line gaps per tool next to each `final/`. Typing them took too long,
+  so `live/` was removed and `final/` flattened into `terraform/` / `pulumi/`. The READMEs mark
+  what to point at (`# Show:`) and keep a few optional edits that make a point (02 removing
+  `sensitive`, 04 the `JSON.stringify` pitfall), undone with `git restore`.
 - **Helpers:** a top-level `Makefile` handles `reset` (wipes state and
   `.terraform/`), `prep` (`init` / `npm ci` / plugin install for all showcases,
-  so nothing gets downloaded on stage) and `check` (runs every `final/`).
+  so nothing gets downloaded on stage) and `check` (runs every project).
 - **`CHEATSHEET.md`:** the whole talk on one page — order, commands and talking points.
 
 ## Showcases
@@ -114,12 +112,12 @@ Kick-off after 01, reveal before the banner. Full plan: [`98-ai-race/PLAN.md`](9
 - [x] Open questions answered
 - [x] Sandbox egress allowlist fixed (2026-10-22): Terraform + OpenTofu registries, `releases.hashicorp.com`,
       `get.pulumi.com` and `api.pulumi.com` all work now
-- [x] Repo skeleton: `.gitignore`, `README.md`, `Makefile`, `scripts/` (`prep`, `reset`, `check`, `diff`, `env.sh`), `CHEATSHEET.md`
-- [x] Showcases 01–06 + 08 testing (final + live), verified offline: `reset → prep → check` passes for every `final/`
+- [x] Repo skeleton: `.gitignore`, `README.md`, `Makefile`, `scripts/` (`prep`, `reset`, `check`, `env.sh`), `CHEATSHEET.md`
+- [x] Showcases 01–06 + 08 testing, verified offline: `reset → prep → check` passes for every project
       (apply, idempotency re-plan/preview, `terraform test` / vitest, destroy), on Terraform 1.17.0,
       OpenTofu 1.13.2 (06 encryption example) and Pulumi 3.271.0
 - [x] OpenTofu/Terraform claims verified → [`docs/feature-claims.md`](docs/feature-claims.md)
-- [ ] Rehearsal on the speaker's laptop (`make reset-live prep check`, then a dry run with the live/ dirs)
+- [ ] Rehearsal on the speaker's laptop (`make reset prep check`, then a dry run per showcase)
 - [ ] Backup blocks 10–12 (offline-capable parts)
 - [ ] 07 cloud encryption (AWS KMS, Pulumi + OpenTofu). Written without AWS credentials, **not run yet**
 - [ ] 98 AI race: plan written ([`98-ai-race/PLAN.md`](98-ai-race/PLAN.md)), open decisions pending, nothing implemented
@@ -169,9 +167,8 @@ Kick-off after 01, reveal before the banner. Full plan: [`98-ai-race/PLAN.md`](9
   stack files itself.
 - **Pulumi config schema** (`config:` in `Pulumi.yaml`): a wrong type, or a plaintext value for a `secret: true`
   key, is rejected at `preview`/`up` before the program runs. `pulumi config set` itself accepts it. Used in 05/06.
-- **01 Pulumi live** has no committed dir: `pulumi new` refuses a non-empty target, so the speaker runs
-  `pulumi new typescript --name bootstrap --dir live` from `01-bootstrap/pulumi`. `reset --live` deletes it. Prep
-  rehearses that flow once in a temp dir so the template (`--offline`) and its npm deps (`--prefer-offline`) are cached.
+- **01 Pulumi `pulumi new`** refuses a non-empty target, so the speaker runs it in a `mktemp -d` dir to show the
+  template, then switches to the finished `01-bootstrap/pulumi`. Prep rehearses that flow once in a temp dir so the template (`--offline`) and its npm deps (`--prefer-offline`) are cached.
   Fully offline rehearsal (`npm install --offline`) passed.
 - **Findings that became talking points:**
   - Pulumi replaces **create-before-delete** by default. A `local.File` with a fixed name vanished on replace →
@@ -182,7 +179,7 @@ Kick-off after 01, reveal before the banner. Full plan: [`98-ai-race/PLAN.md`](9
     Terraform mirror image (verified): default destroy-before-create is safe, but `create_before_destroy` +
     fixed `filename` deletes the file just the same → `name_prefix` / `random_id` suffix.
   - `JSON.stringify` on an `Output<T>` compiles fine and silently writes
-    `"Calling [toJSON] on an [Output<T>] is not supported…"` into the file (04 live moment).
+    `"Calling [toJSON] on an [Output<T>] is not supported…"` into the file (04, optional edit on stage).
   - Secretness propagates through invokes: 04's `bundlePath` output becomes `[secret]`.
   - `terraform test`: `run` blocks share state, so a per-run `override_resource` was ignored on a resource created
     by an earlier run → a file-level override (08).
@@ -193,13 +190,11 @@ Kick-off after 01, reveal before the banner. Full plan: [`98-ai-race/PLAN.md`](9
     `pulumi login --local` = `file://~` → `~/.pulumi/stacks/<project>/<stack>.json`, where `~` is the OS user's home
     (ignores `$HOME`/`$PULUMI_HOME`). `pulumi new` has no backend flag and never writes `backend.url`.
   - Pulumi + vitest: a static import of the component is fine as long as the module creates no resources at import time.
-- **Live gaps (`scripts/diff.sh`):** 02: TF 8 / Pulumi 5 lines, 03: 4/5, 04: 8/9, 05: 8/5, 06: 4/5, 07: Tofu 5 / Pulumi 2, 08: 9/3.
-  01 is a whole-project bootstrap by design.
 
 ### Next steps (in order)
 
 1. Operator: review and merge `agent/initial-setup`. Rehearse on the speaker's laptop (macOS? → lock files already
-   carry darwin hashes): `make reset-live prep check`, then one dry run per showcase from `live/` with a timer.
+   carry darwin hashes): `make reset prep check`, then one dry run per showcase with a timer.
    Adjust the time budgets in the READMEs + `CHEATSHEET.md`.
 2. Backup blocks (offline parts):
    - **10 drift deep-dive:** `local_file` + `local.File` (bridged), compare `plan` / `-refresh-only` / `pulumi refresh`

@@ -3,8 +3,7 @@
 **Goal:** the secrets from 06 again, but the key comes from AWS KMS instead of a passphrase.
 Pulumi and OpenTofu only. Plain Terraform has no client-side state encryption.
 **Time:** 3 min.
-**Live typing:** OpenTofu: the `aws_kms` key provider + `keys =` (6 lines). Pulumi: two
-exports (2 lines). The KMS part itself is one flag on `pulumi stack init`.
+**Show:** OpenTofu: the `aws_kms` key provider + `keys =`. Pulumi: two exports. The KMS part itself is one flag on `pulumi stack init`.
 **Needs:** an AWS login. Region: `eu-central-1`. It's pinned in `main.tofu`, because OpenTofu's
 key provider ignores the region in your AWS profile.
 
@@ -33,12 +32,12 @@ Both URL forms work for Pulumi: the ARN form printed by `key.sh` (three slashes)
 the alias form used below. The ARN is unambiguous, because it stays valid if the alias is
 moved to another key and it names the account. The alias is easier to read on stage.
 
-## OpenTofu (`opentofu/live`)
+## OpenTofu (`opentofu/`)
 
 ```bash
-cd 07-cloud-encryption/opentofu/live
-cat ../../../06-secrets/opentofu/final/main.tofu | grep -A3 key_provider   # 06: passphrase
-# LIVE: key_provider "aws_kms" "demo" { kms_key_id, region, key_spec } + keys = key_provider.aws_kms.demo
+cd 07-cloud-encryption/opentofu
+cat ../../06-secrets/opentofu/main.tofu | grep -A3 key_provider   # 06: passphrase
+# Show: key_provider "aws_kms" "demo" { kms_key_id, region, key_spec } + keys = key_provider.aws_kms.demo
 tofu init                               # no TF_VAR_state_passphrase anymore
 tofu apply -auto-approve
 head -c 300 terraform.tfstate           # {"meta":{"key_provider.aws_kms.demo":"…"},"encrypted_data":"…"}
@@ -47,16 +46,16 @@ AWS_PROFILE=nobody tofu plan            # no credentials → no state (any ident
 tofu destroy -auto-approve
 ```
 
-## Pulumi (`pulumi/live`)
+## Pulumi (`pulumi/`)
 
 ```bash
-cd 07-cloud-encryption/pulumi/live
+cd 07-cloud-encryption/pulumi
 unset PULUMI_CONFIG_PASSPHRASE          # prove that no passphrase is involved
 pulumi stack init dev --secrets-provider "awskms://alias/tf-vs-pulumi-demo?region=$AWS_REGION"
 cat Pulumi.dev.yaml                     # secretsprovider: awskms://…  encryptedkey: …  (no encryptionsalt)
 pulumi config set --secret apiToken tok-s3cr3t-demo
 cat Pulumi.dev.yaml                     # secure: v1:…
-# LIVE: export password + tokenLength
+# Show: export password + tokenLength
 pulumi up --yes
 pulumi stack output --show-secrets
 pulumi stack export | grep -c ciphertext

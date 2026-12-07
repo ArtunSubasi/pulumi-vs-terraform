@@ -16,9 +16,8 @@ HAVE_TOFU=1; command -v tofu >/dev/null || { HAVE_TOFU=0; warn "tofu not found â
 mkdir -p "$PROVIDER_MIRROR"
 
 # --- 1. Provider mirror ---------------------------------------------------------
-# Only final/ is mirrored: live/ uses the same providers by construction.
 log "Mirroring providers into $(rel "$PROVIDER_MIRROR")"
-for p in $(VARIANTS=final tf_projects); do
+for p in $(tf_projects); do
   has_tf_code "$p" || continue
   # `get` first: `providers mirror` needs the (local) modules installed
   (cd "$p" && terraform get >/dev/null && terraform providers mirror "$PROVIDER_MIRROR" >/dev/null) \
@@ -26,7 +25,7 @@ for p in $(VARIANTS=final tf_projects); do
   ok "$(rel "$p")"
 done
 if [ "$HAVE_TOFU" = 1 ]; then
-  for p in $(VARIANTS=final tofu_projects); do
+  for p in $(tofu_projects); do
     (cd "$p" && tofu providers mirror "$PROVIDER_MIRROR" >/dev/null) || die "mirror failed in $(rel "$p")"
     ok "$(rel "$p") (tofu)"
   done
@@ -46,7 +45,6 @@ use_mirror
 # --- 2. init every project from the mirror --------------------------------------
 log "terraform init (offline, from the mirror)"
 for p in $(tf_projects); do
-  case "$p" in */01-bootstrap/terraform/live) continue ;; esac   # init is the live demo there
   has_tf_code "$p" || continue
   (cd "$p" && terraform init -input=false -no-color >/dev/null) || die "init failed in $(rel "$p")"
   ok "$(rel "$p")"
@@ -74,7 +72,7 @@ for p in $(pulumi_projects); do
 done
 
 # --- 4. Pulumi template + npm cache for showcase 01 ------------------------------
-# Rehearse the 01 live flow once in a temp dir: caches the template (for
+# Rehearse the 01 `pulumi new` once in a temp dir: caches the template (for
 # `pulumi new typescript --offline`) and the template's npm deps (for `npm install --prefer-offline`).
 log "Caching the Pulumi 'typescript' template and its npm dependencies"
 tmp="$(mktemp -d)"

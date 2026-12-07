@@ -3,7 +3,7 @@
 **Goal:** the same two resources in both tools, and one full change cycle:
 plan/preview → apply/up → change an input → read the diff → destroy.
 **Time:** 4 min (2 min per tool).
-**Live typing:** one `random_password` resource and one output per tool.
+**Show:** one `random_password` resource and one output per tool.
 
 | | Terraform | Pulumi |
 |---|---|---|
@@ -14,14 +14,15 @@ plan/preview → apply/up → change an input → read the diff → destroy.
 | Change the input | `-var prefix=prod` | `pulumi config set prefix prod` |
 | Tear down | `terraform destroy` | `pulumi destroy` |
 
-## Terraform (`terraform/live`)
+## Terraform (`terraform/`)
 
 ```bash
-cd 02-hello-world/terraform/live
+cd 02-hello-world/terraform
 terraform init                       # providers come from the offline mirror
-# LIVE: type random_password "db" + output "password" (without `sensitive`)
+# Show: random_password "db" + output "password" with `sensitive = true`
+# Optional edit: delete `sensitive = true` →
 terraform plan                       # Error: Output refers to sensitive values
-# LIVE: add `sensitive = true`
+git restore main.tf                  # put it back
 terraform apply                      # review the plan, then type "yes"
 terraform output                     # password = <sensitive>
 terraform output -raw password       # ...but it's one command away (more in 06)
@@ -30,12 +31,12 @@ terraform apply -var prefix=prod -auto-approve
 terraform destroy -auto-approve
 ```
 
-## Pulumi (`pulumi/live`)
+## Pulumi (`pulumi/`)
 
 ```bash
-cd 02-hello-world/pulumi/live
+cd 02-hello-world/pulumi
 pulumi stack init dev                # asks for the passphrase (see repo README)
-# LIVE: type new random.RandomPassword("db", ...) + export const password
+# Show: new random.RandomPassword("db", ...) + export const password
 pulumi preview
 pulumi up                            # choose "yes" in the prompt
 pulumi stack output                  # password  [secret]

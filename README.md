@@ -28,13 +28,13 @@ Each showcase looks like this:
 ```
 NN-topic/
   README.md          goal, time budget, commands for both tools, talking points, OpenTofu notes
-  terraform/final/   ready to run: prep, fallback, cheat sheet
-  terraform/live/    the same with gaps marked  # LIVE: <hint>
-  pulumi/final/
-  pulumi/live/       gaps marked  // LIVE: <hint>
+  terraform/         ready to run: shown and explained on stage, handout for the audience
+  pulumi/
 ```
 
-`make diff` shows exactly what gets typed live (target: 5–10 lines per tool and showcase).
+The code is finished, not typed live. Each README marks what to point at (`# Show:`) and the
+few optional edits that make a point (e.g. breaking `jsonStringify` in 04). Undo those with
+`git restore <dir>`.
 
 ## Prerequisites
 
@@ -57,13 +57,12 @@ project has its own `tsconfig.json` and `node_modules/`.
 ```bash
 make prep          # once, with network: provider mirror, npm deps, Pulumi plugins + template
 source scripts/env.sh   # in every demo terminal: offline provider mirror, quiet Pulumi
-make check         # rehearse: apply + test + destroy every final/ (needs a clean state)
+make check         # rehearse: apply + test + destroy every project (needs a clean state)
 make reset         # wipe all state, .terraform/, workspaces, stacks, generated files
-make reset-live    # reset + restore every live/ dir (throws away what was typed)
 make check ONLY="02 05"   # any target can be limited to some showcases
 ```
 
-**Before going on stage:** `make reset-live && make prep && make check && make reset`, then
+**Before going on stage:** `git status` (no leftover edits), `make reset && make prep && make check && make reset`, then
 `source scripts/env.sh` in each terminal. After that, nothing needs the network.
 
 ### Opening banner
