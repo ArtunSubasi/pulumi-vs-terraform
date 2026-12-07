@@ -105,7 +105,8 @@ All ARNs are in `166107811437` / `eu-central-1`. Inline policy `<role>-allow`:
 | `ApiGatewayList` | `apigateway:GET` | `/apis` (GetApis), `/tags/*` (GetTags) |
 | `ApiGatewayCreateTagged` | `apigateway:POST` | `/apis` (CreateApi), `aws:RequestTag/race = <t>` |
 | `ApiGatewayOwnTag` | `apigateway:GET/POST/PUT/PATCH/DELETE` | `/apis/*` (the API and everything below it), `aws:ResourceTag/race = <t>` |
-| `ApiGatewayTagOwn` | `apigateway:POST/PUT/DELETE` | `/tags/*` (tag/untag), `aws:ResourceTag/race = <t>` |
+| `ApiGatewayTagOnCreate` | `apigateway:TagResource` (tags in a create body, e.g. `CreateStage`) | `/apis`, `/apis/*`, `aws:RequestTag/race = <t>` |
+| `ApiGatewayTagOwn` | `apigateway:POST/PUT/DELETE` | `/tags/*` (tag/untag), **unscoped** (A4 is false); the `race` key is fenced by the two denies below |
 
 Why service wildcards for DynamoDB/EventBridge/Lambda: the providers call a long and
 version-dependent list of reads during create, refresh and delete (`DescribeContinuousBackups`,
@@ -127,6 +128,7 @@ Inline policy `<role>-guardrails` (explicit Deny, wins over everything):
 | `DenyChangingBoundaryPolicy` | `CreatePolicyVersion`, `DeletePolicy`, `DeletePolicyVersion`, `SetDefaultPolicyVersion`, `TagPolicy`, `UntagPolicy` | `policy/<p>boundary` (own side) |
 | `DenyTouchingRaceRoles` | everything except `iam:Get*`, `iam:List*` (so also `PassRole`, `AssumeRole`) | `role/race-agent-*`, `role/race-observer` |
 | `DenyForeignRaceTag` | `apigateway:POST/PUT/PATCH` with a `race` tag in the request whose value is not `<t>` | `/apis`, `/apis/*`, `/tags/*` |
+| `DenyRaceTagViaTagsApi` | `apigateway:POST/PUT` (tag) of the key `race` (case-insensitive): it is set only at creation | `/tags/*` |
 | `DenyRemovingRaceTag` | `apigateway:DELETE` (untag) of the key `race` (case-insensitive) | `/tags/*` |
 
 `PutRolePermissionsBoundary` is allowed, but only to set `<p>boundary` (the condition key is
@@ -172,7 +174,7 @@ or change.
 | A1 | `POST /apis` evaluates `aws:RequestTag/race` from the body tags | create fails → `apigateway_abac = "off"` |
 | A2 | `GET/PATCH/DELETE /apis/{id}` evaluate `aws:ResourceTag/race` of the API | own API unreadable → `off` |
 | A3 | Requests on child paths (`/apis/{id}/integrations`, `/routes`, `/stages`, incl. their create `POST`) evaluate the **parent API's** tags (tag inheritance) | integrations/routes fail with AccessDenied for the own API → `api-only` |
-| A4 | `/tags/{arn}` evaluates the tags of the target resource | tag-drift repair fails (normal deploys unaffected); accept, or relax `ApiGatewayTagOwn` |
+| A4 | `/tags/{arn}` evaluates the tags of the target resource | **False (tested 2026-12-07):** `aws:ResourceTag` is empty on `/tags/*`. `ApiGatewayTagOwn` is therefore unscoped; `DenyRaceTagViaTagsApi` + `DenyRemovingRaceTag` keep the `race` key create-only |
 | A5 | Stages: `aws:ResourceTag` on `/apis/{id}/stages/{name}` sees the stage's or the API's `race` tag | covered by A3 |
 
 The variable `apigateway_abac` encodes the fallbacks, so a failed assumption needs only

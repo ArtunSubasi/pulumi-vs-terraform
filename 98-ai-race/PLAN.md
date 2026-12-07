@@ -304,8 +304,11 @@ side.** Every spec change applies to both sides, and earlier runs are discarded 
   - Pulumi: `tsc` ok, offline `pulumi preview` (dummy credentials, `aws:skip*`) → 18 to create
   - Terraform: `init` + `validate` ok, offline `plan` (dummy credentials, `skip_*` override) → 17 to add.
     Lock files for arena, reference and setup cover linux/darwin amd64+arm64 and windows_amd64
-- [~] Step 3: `setup/` **applied** by the operator (2026-12-07). Test plan automated as
-  `scripts/race-iam-test` (one PASS/FAIL table, A1–A5 verdict); not run yet
+- [~] Step 3: `setup/` applied. `race-iam-test` (2026-12-07): 90/93 green, both references deploy and
+  reach `verify 5` with the agent roles, all fences hold, ABAC `strict` works (A1–A3, A5).
+  A4 false (`/tags/*` sees no resource tags) → `/tags` unscoped, `race` key create-only. Re-run pending.
+  Access: role chaining is denied by the org; each race role uses console Switch Role from the
+  trampoline account + `aws login --profile <role>`
 - [~] Step 4: observer + SPA, checked on screen by the operator in `--simulate` mode. Not yet against real resources
 - [x] Step 5: `race-prep`, `race-agent`, `race-start`, `race-nuke` (`--dry-run`), `race-reset`, `race-stats`.
   `race-prep tf|pulumi --skip-preflight` both build their run dir; tf inits from the offline mirror

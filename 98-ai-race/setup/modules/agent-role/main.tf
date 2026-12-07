@@ -245,20 +245,14 @@ data "aws_iam_policy_document" "allow" {
     }
   }
 
-  # Tag/untag (tag drift repair) only on resources that already carry the own tag.
+  # Tag/untag through /tags/<arn> (tag drift repair, tags added later). Not tag-scoped: on
+  # /tags paths API Gateway does not resolve aws:ResourceTag of the target (tested, A4), so a
+  # condition would deny everything. The race key itself is fenced by DenyRaceTagViaTagsApi and
+  # DenyRemovingRaceTag; what remains is adding/removing other tags, also on the other side's API.
   statement {
     sid       = "ApiGatewayTagOwn"
     actions   = ["apigateway:POST", "apigateway:PUT", "apigateway:DELETE"]
     resources = [local.arn.tags]
-
-    dynamic "condition" {
-      for_each = local.abac ? [1] : []
-      content {
-        test     = "StringEquals"
-        variable = "aws:ResourceTag/race"
-        values   = [var.tag]
-      }
-    }
   }
 }
 
@@ -335,6 +329,20 @@ data "aws_iam_policy_document" "deny" {
 
   # Never remove the race tag (an untagged API would fall out of both sides' scope).
   # IgnoreCase: aws:TagKeys values are compared case-sensitively otherwise.
+  # The race tag is set only at creation: tagging it later could take over the other side's API.
+  statement {
+    sid       = "DenyRaceTagViaTagsApi"
+    effect    = "Deny"
+    actions   = ["apigateway:POST", "apigateway:PUT"]
+    resources = [local.arn.tags]
+
+    condition {
+      test     = "ForAnyValue:StringEqualsIgnoreCase"
+      variable = "aws:TagKeys"
+      values   = ["race"]
+    }
+  }
+
   statement {
     sid       = "DenyRemovingRaceTag"
     effect    = "Deny"

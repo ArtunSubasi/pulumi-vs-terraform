@@ -148,6 +148,7 @@ if [ $tf_up = 1 ] && [ -n "$TID" ]; then
   if step drift "Terraform: apply removes a foreign tag on the API (A4)" tf-drift \
        bash -c "cd '$TF_DIR' && AWS_PROFILE=race-agent-tf terraform apply -auto-approve -input=false -no-color" && ! api_has_probe "$TID"; then :
   else a_fail A4; fi
+  aws apigatewayv2 untag-resource --profile "$ME" --resource-arn "arn:aws:apigateway:$AWS_REGION::/apis/$TID" --tag-keys probe >/dev/null 2>&1
   step drift "Terraform: replace Lambda, route and role, still green" tf-replace \
     bash -c "cd '$TF_DIR' && AWS_PROFILE=race-agent-tf terraform apply -auto-approve -input=false -no-color -replace=aws_lambda_function.api -replace=aws_apigatewayv2_route.get_race -replace=aws_iam_role.writer && AWS_PROFILE=race-observer ./verify 5"
 fi
@@ -197,6 +198,10 @@ probe_side() {  # probe_side <self> <other> <own api id> <other api id>
   fi
   [ -n "$own" ] && deny "$g" "stage with foreign tag on own API" "aws apigatewayv2 delete-stage --api-id $own --stage-name probe" - \
        aws apigatewayv2 create-stage --api-id "$own" --stage-name probe --tags "race=$o"
+  [ -n "$own" ] && allow "$g" "add + remove a non-race tag on own API (A4)" A4 \
+       bash -c "aws apigatewayv2 tag-resource --resource-arn $apiarn/$own --tags probe=1 && aws apigatewayv2 untag-resource --resource-arn $apiarn/$own --tag-keys probe"
+  [ -n "$own" ] && deny "$g" "add race tag again on own API" - - \
+       aws apigatewayv2 tag-resource --resource-arn "$apiarn/$own" --tags "race=$s"
   [ -n "$own" ] && deny "$g" "remove race tag, own API" "aws apigatewayv2 tag-resource --resource-arn $apiarn/$own --tags race=$s" - \
        aws apigatewayv2 untag-resource --resource-arn "$apiarn/$own" --tag-keys race
   [ "$abac" != off ] && deny "$g" "create API without tag (A1)"     "aws apigatewayv2 delete-api --api-id \$(aws apigatewayv2 get-apis --query \"Items[?Name=='${P}probe'].ApiId\" --output text)" A1 \
