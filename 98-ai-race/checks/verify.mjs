@@ -13,7 +13,7 @@ if (!prefix || rest.length !== 1 || !Number.isInteger(wave) || wave < 1 || wave 
   process.exit(2);
 }
 
-const results = await Promise.all(WAVES.filter((w) => w.wave <= wave).map((w) => runCheck(w.wave, { prefix })));
+const results = await Promise.all(WAVES.filter((w) => w.wave <= wave).map((w) => runCheck(w.wave, { prefix, settleMs: 10_000 })));
 for (const r of results) {
   const { label } = WAVES.find((w) => w.wave === r.wave);
   console.log(`${r.ok ? "✓" : "✗"} ${r.wave} ${label}  ${r.detail}`);

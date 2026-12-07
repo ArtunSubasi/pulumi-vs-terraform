@@ -51,6 +51,17 @@ async function http(method, url, timeoutMs) {
   return { status: res.status, body };
 }
 
+// A fresh route or stage answers 404 for a few seconds. With settleMs > 0 (the verify CLI),
+// a 404 is retried until then; the observer polls anyway and keeps settleMs at 0.
+async function post(url, o) {
+  const start = Date.now();
+  for (;;) {
+    const res = await http("POST", url, o.timeoutMs);
+    if (res.status !== 404 || Date.now() - start >= o.settleMs) return res;
+    await sleep(o.pollMs);
+  }
+}
+
 async function findApi(c, name) {
   let NextToken;
   do {
@@ -101,16 +112,16 @@ const checks = {
 
   async api(c, p, o) {
     const { ApiEndpoint } = await findApi(c, `${p}api`);
-    const { status } = await http("POST", `${ApiEndpoint}/race`, o.timeoutMs);
+    const { status } = await post(`${ApiEndpoint}/race`, o);
     if (status < 200 || status > 299) red(`POST /race → ${status}`);
     return `POST /race → ${status}`;
   },
 
   async e2e(c, p, o) {
     const { ApiEndpoint } = await findApi(c, `${p}api`);
-    const post = await http("POST", `${ApiEndpoint}/race`, o.timeoutMs);
-    const id = post.body?.id;
-    if (post.status < 200 || post.status > 299 || !id) red(`POST /race → ${post.status}, no id`);
+    const res = await post(`${ApiEndpoint}/race`, o);
+    const id = res.body?.id;
+    if (res.status < 200 || res.status > 299 || !id) red(`POST /race → ${res.status}, no id`);
     const start = Date.now();
     let last = "none";
     while (Date.now() - start < o.e2eTimeoutMs) {
@@ -132,6 +143,7 @@ const checks = {
 const oneLine = (s) => String(s).split("\n")[0].slice(0, 140);
 
 // opts.pollMs / opts.e2eTimeoutMs exist for tests; the defaults are the contract's 1 s / 10 s.
+// opts.settleMs: how long a 404 from a just-deployed API is retried (verify CLI: 10 s).
 export async function runCheck(wave, opts = {}) {
   const w = WAVES.find((x) => x.wave === Number(wave));
   if (!w) return { wave, key: undefined, ok: false, detail: `unknown wave ${wave}` };
@@ -140,6 +152,7 @@ export async function runCheck(wave, opts = {}) {
     timeoutMs: opts.timeoutMs ?? 5000,
     pollMs: opts.pollMs ?? 1000,
     e2eTimeoutMs: opts.e2eTimeoutMs ?? 10_000,
+    settleMs: opts.settleMs ?? 0,
   };
   try {
     if (!opts.prefix) red("no prefix");
