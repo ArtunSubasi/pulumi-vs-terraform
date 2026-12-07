@@ -1,7 +1,8 @@
 # Racing in sandboxes: arena repos
 
-How each agent gets its own sandbox that contains the task and nothing else. Plan context:
-[`PLAN.md`](PLAN.md#sandboxes). IAM and access: [`setup/README.md`](setup/README.md).
+How each agent gets its own sandbox that contains the task and nothing else, and how to log
+it in, prepare it, start it and clean up. Plan context: [`PLAN.md`](PLAN.md#sandboxes). IAM
+and access: [`setup/README.md`](setup/README.md).
 
 ## Why separate repos
 
@@ -10,7 +11,14 @@ agent running in a sandbox of this repo could read them, and with permission pro
 bypassed nothing stops it. So each side races in its own repo, made by `race-export`: no
 reference solution, no history, nothing of the other side.
 
-## 1. Export (talk repo)
+## Once: prerequisites
+
+- `setup/` applied (race roles, boundaries, observer role), see [`setup/README.md`](setup/README.md).
+- Egress allowlist of the sandbox proxy has the sign-in service, for `aws login` and for the
+  credential refresh every ~15 min during the race:
+  `^([a-z0-9-]+\.)?signin\.aws\.amazon\.com$`
+
+## 1. Export the arena repos (talk repo)
 
 ```bash
 cd 98-ai-race
@@ -36,49 +44,85 @@ The Pulumi side has `Pulumi.yaml`, `package.json`, `package-lock.json`, `index.t
 Move both directories to the host and start one sandbox in each (`af run` takes `main` as
 the worktree base).
 
-## 2. Credentials (in each sandbox)
+## 2. Log in (in each sandbox, before race-prep)
 
-> **Not verified yet.** `aws login --remote` needs the sign-in service on the egress
-> allowlist: `^([a-z0-9-]+\.)?signin\.aws\.amazon\.com$`. The credentials refresh about
-> every 15 minutes through it, so the entry has to stay for the whole race.
+Role chaining from the sandbox role is denied by the organization, so each sandbox logs in
+to its race role directly. One side after the other, because the console is in one role at
+a time:
 
-Role chaining from the sandbox role is denied by the organization, so the sandbox logs in
-to the race role directly:
-
-1. Host browser: sign in to the trampoline account `214937544719`, then Switch Role to
-   account `166107811437`, role `race-agent-tf` (Pulumi sandbox: `race-agent-pulumi`).
-2. Sandbox shell:
+1. **Host browser:** sign in to the trampoline account `214937544719`, then Switch Role:
+   account `166107811437`, role `race-agent-tf`.
+2. **Terraform sandbox:**
    ```bash
-   aws login --remote --profile race-agent-tf     # open the URL on the host, paste the code back
+   aws login --remote --profile race-agent-tf
+   #   open the printed URL in the host browser (still switched into race-agent-tf),
+   #   confirm, paste the code back into the sandbox
    export AWS_PROFILE=race-agent-tf
-   aws sts get-caller-identity                    # ...:assumed-role/race-agent-tf/...
+   aws sts get-caller-identity --query Arn --output text
+   #   arn:aws:sts::166107811437:assumed-role/race-agent-tf/...
    ```
+3. **Host browser:** Switch Role to `race-agent-pulumi` (same account).
+4. **Pulumi sandbox:** the same with `race-agent-pulumi`.
 
-The sandbox then holds credentials for the restricted race role only. `~/.aws` is tmpfs and
-dies with the container.
+Only this one profile may be in the sandbox's `~/.aws`: no `aws login` for other roles, no
+SSO, no keys. `race-prep` checks that. `~/.aws` is tmpfs and dies with the container.
 
-## 3. Prep, race, reveal, clean up (in each sandbox)
+Do this shortly before the race. Run `export AWS_PROFILE=...` in the shell that will run
+`race-prep` and `race-agent`, so the agent inherits it.
+
+## 3. Prepare (in each sandbox)
 
 ```bash
-.race/bin/race-prep tf      # reset to tag "scaffold", pre-warm, preflight
-.race/bin/race-agent tf     # start Claude Code with SPEC.md (press Enter on both sides together)
-.race/bin/race-stats tf     # what the agent wrote, for the reveal
-.race/bin/race-nuke tf      # destroy what the agent built in AWS
+.race/bin/race-prep tf
 ```
 
-Pulumi sandbox: `pulumi` instead of `tf`, and `PULUMI_CONFIG_PASSPHRASE` exported in the
-shell before `race-prep` and `race-agent` (any value; never written to disk).
+Pulumi sandbox: first `read -rs PULUMI_CONFIG_PASSPHRASE; export PULUMI_CONFIG_PASSPHRASE`
+(any value, never written to disk), then `.race/bin/race-prep pulumi`.
 
-`race-prep` resets the repo with `git reset --hard scaffold` and `git clean -fdx` every
-time, so each rehearsal starts from the same state. It refuses while the state still holds
-resources: run `race-nuke` first (or pass `--force` to orphan them).
+`race-prep`:
 
-The observer runs on the host as before (`AWS_PROFILE=race-observer node observer/server.mjs`
-in the talk repo, then `s` in the dashboard to start the timers).
+1. resets the repo with `git reset --hard scaffold` and `git clean -fdx`, so each rehearsal
+   starts from the same state. It refuses while the state still holds resources: run
+   `race-nuke` first (or pass `--force` to orphan them).
+2. pre-warms: `npm ci` for the checks; Terraform `init`; Pulumi `npm ci`, stack `race`, aws plugin.
+3. preflight: `~/.aws` holds only the `race-agent-<side>` login, `AWS_PROFILE` is
+   `race-agent-<side>`, the caller is `assumed-role/race-agent-<side>/…`, and `./verify 1` fails
+   with "missing" (nothing left over from an earlier run).
+
+It ends with `READY` or `NOT READY` and the problems to fix.
+
+## 4. Race
+
+Host: start the observer (`AWS_PROFILE=race-observer node observer/server.mjs` in the talk
+repo) and open the dashboard. Then type in both sandboxes and press Enter on both at the
+same moment, and `s` in the dashboard:
+
+```bash
+.race/bin/race-agent tf          # Pulumi sandbox: .race/bin/race-agent pulumi
+```
+
+## 5. Reveal and clean up (in each sandbox)
+
+```bash
+.race/bin/race-stats tf          # what the agent wrote, compared to the scaffold
+git diff                         # the code itself (git status for new files)
+.race/bin/race-nuke tf           # destroy what the agent built in AWS
+```
+
+For the next rehearsal: login still valid → straight to step 3; otherwise step 2 again.
 
 ## What the agent can see
 
 The whole repo, including `.race/`. The SPEC tells it to use `./verify` and leave `verify`
 and `.race/` alone. The operator scripts in `.race/bin/` mention in comments that a
 reference solution exists elsewhere, but not where, and it is not reachable from the
-sandbox. Both sides also load the sandbox's global `~/.claude/CLAUDE.md`, the same on both.
+sandbox. Its AWS access is the race role's, and the `aws login` session lets it refresh
+nothing else. Both sides also load the sandbox's global `~/.claude/CLAUDE.md`, the same on
+both.
+
+## Not verified yet
+
+- That Terraform and Pulumi (AWS provider) read the `aws login` profile. The AWS CLI and the
+  JS SDK (checks) do. The first rehearsal shows it: wave 1 must deploy.
+- That the Terraform sandbox's login keeps working after the console switches to the
+  Pulumi role (step 2.3).

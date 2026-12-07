@@ -4,7 +4,7 @@ Terraform the operator applies **once**, with admin credentials, on the host, in
 `166107811437` / `eu-central-1`. It creates the permissions boundary, the two agent roles and
 the observer role described in [`../PLAN.md`](../PLAN.md#aws-access) and
 [`../CONTRACT.md`](../CONTRACT.md). How the containers get credentials for these roles:
-[`../AGENT-CREDENTIALS.md`](../AGENT-CREDENTIALS.md).
+[`../SANDBOX.md`](../SANDBOX.md).
 
 | Resource | Name | Purpose |
 |---|---|---|
@@ -43,7 +43,7 @@ EOF
 terraform init
 terraform apply
 
-# Profiles for the agents (used by AGENT-CREDENTIALS.md) and the observer:
+# Role-chained profiles (only where the org allows role chaining; not in this account):
 terraform output -raw aws_config >> ~/.aws/config
 ```
 

@@ -177,9 +177,11 @@ created by `98-ai-race/setup/` (Terraform, run once by the operator with admin r
 
 ### Agent roles: `race-agent-tf`, `race-agent-pulumi`
 
-One module, instantiated twice with `prefix`/`tag`. Credentials are short-lived:
-fetched per container via SSO device code, see [`AGENT-CREDENTIALS.md`](AGENT-CREDENTIALS.md).
-Role chaining caps the session at 1 h. The trust policy allows the operator's `AWSReservedSSO_*` role.
+One module, instantiated twice with `prefix`/`tag`. Credentials are short-lived: in each
+sandbox, `aws login --remote` after a console Switch Role from the trampoline account into the
+race role, see [`SANDBOX.md`](SANDBOX.md#2-log-in-in-each-sandbox-before-race-prep). The org
+denies role chaining from the sandbox role; the trust policy admits the sandbox role and the
+trampoline IAM user (MFA).
 
 | Service | Allowed | Scope |
 |---|---|---|
@@ -248,7 +250,7 @@ itself. Log in to SSO shortly before the talk.
 |---|---|
 | Day before | `race-prep` for both arenas. One full dress rehearsal on the beamer laptop. `race-nuke` |
 | T-30 min | Start the containers (still idle), start the observer (host SSO login), open the dashboard in a corner. Start the LocalStack fallback |
-| T-15 min | Agent credentials per container ([`AGENT-CREDENTIALS.md`](AGENT-CREDENTIALS.md)). 1 h session, so no earlier |
+| T-15 min | Log in each sandbox, then `race-prep` ([`SANDBOX.md`](SANDBOX.md)) |
 | In the talk | `race-start` (both agents + timers) |
 | Reveal | Dashboard timeline, `git diff` per arena, rehearsal stats |
 | After the talk | `race-nuke`: `terraform destroy` / `pulumi destroy` per arena, then a sweep that deletes anything left with prefix `race-` or tag `race`, then `race-reset` |
@@ -281,14 +283,13 @@ side.** Every spec change applies to both sides, and earlier runs are discarded 
 | Agent model | Opus 5.5, effort `medium`, same on both sides |
 | Where it runs | Speaker's host, two agent-factory containers under Podman |
 | API Gateway ABAC | Verify in `166107811437` during step 3 |
-| Agent credentials | SSO device-code login per container, export the restricted `race-agent-*` role credentials into the shell, then log out and delete `~/.aws` before Claude starts. No IAM user, nothing in the worktree. 1 h session (role chaining). Guide: [`AGENT-CREDENTIALS.md`](AGENT-CREDENTIALS.md) |
+| Agent credentials | `aws login --remote --profile race-agent-<side>` in each sandbox after a console Switch Role from the trampoline account; only that profile in `~/.aws`, checked by `race-prep`. Org denies role chaining. Guide: [`SANDBOX.md`](SANDBOX.md) |
 
 ## Open decisions
 
 - [ ] Agenda: +5 min fits in 45 min only if a core showcase gets shorter or Q&A shrinks (TBD)
-- [ ] Starting the agents: `af run` can't pass env vars, so credentials are set by hand in each container
-      ([`AGENT-CREDENTIALS.md`](AGENT-CREDENTIALS.md)) and Claude is started by hand in both at the same moment.
-      `race-start` then only starts the dashboard timers (key `s`). Confirm
+- [x] Starting the agents: login, prep and start by hand in each sandbox ([`SANDBOX.md`](SANDBOX.md)),
+      Enter on both at the same moment; `race-start` / key `s` only starts the dashboard timers
 - [ ] LocalStack edition (Pro needed for API Gateway v2?)
 
 ## Implementation steps
@@ -329,7 +330,7 @@ side.** Every spec change applies to both sides, and earlier runs are discarded 
 
 ### Next
 
-1. `AGENT-CREDENTIALS.md`: replace the SSO device-code flow with Switch Role + `aws login --remote`
-   inside the containers (no browser there); test it in one container
-2. Observer against the real stacks (`race-iam-test --keep`, then the observer with `race-observer`)
-3. First rehearsal runs
+1. First rehearsal in the arena sandboxes ([`SANDBOX.md`](SANDBOX.md)). Watch for: Terraform and
+   Pulumi reading the `aws login` profile (wave 1 deploys), the Terraform login surviving the
+   console switch to the Pulumi role
+2. Rehearsal series (about 10 runs per side)

@@ -43,8 +43,12 @@ command -v claude >/dev/null || die "claude not found on PATH"
 
 # Cheap last-second checks, no AWS calls (they would delay the start).
 risky=$(race_aws_dir_risky)
-[ -n "$risky" ] && warn "$HOME/.aws holds $(tr '\n' ' ' <<<"$risky"): broad SSO credentials may be reachable for the agent (rm -rf ~/.aws)"
-[ -z "${AWS_ACCESS_KEY_ID:-}" ] && warn "AWS_ACCESS_KEY_ID is not set: the agent has no AWS credentials"
+[ -n "$risky" ] && warn "more than the race role may be reachable for the agent: $(tr '\n' ';' <<<"$risky")"
+if [ -z "${AWS_PROFILE:-}" ] && [ -z "${AWS_ACCESS_KEY_ID:-}" ]; then
+  warn "neither AWS_PROFILE nor AWS_ACCESS_KEY_ID is set: the agent has no AWS credentials"
+elif [ -n "${AWS_PROFILE:-}" ] && [ "$AWS_PROFILE" != "race-agent-$SIDE" ]; then
+  warn "AWS_PROFILE=$AWS_PROFILE, expected race-agent-$SIDE"
+fi
 if [ "$TOOL" = pulumi ]; then
   [ -z "${PULUMI_CONFIG_PASSPHRASE:-}" ] && die "PULUMI_CONFIG_PASSPHRASE is not set in this shell (SPEC.md promises it)"
   export TMPDIR=/tmp

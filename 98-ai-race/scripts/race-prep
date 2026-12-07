@@ -9,7 +9,8 @@ usage() {
   cat <<EOF
 Usage: race-prep <tf|pulumi> [--force] [--skip-preflight]
 
-Run in the race container, after getting the agent credentials (AGENT-CREDENTIALS.md).
+Run in the race container, after 'aws login --remote --profile race-agent-<side>' and
+'export AWS_PROFILE=race-agent-<side>' (SANDBOX.md).
 
 In an arena repo (made by race-export, scripts in .race/bin/): resets the repo to its
 "scaffold" commit (git reset --hard + clean), so every run starts from the same state.
@@ -165,14 +166,21 @@ log "preflight"
 problems=0
 risky=$(race_aws_dir_risky)
 if [ -n "$risky" ]; then
-  bad "$HOME/.aws holds files that may be an SSO token / broad credentials: $(tr '\n' ' ' <<<"$risky")"
-  bad "rm -rf ~/.aws (AGENT-CREDENTIALS.md step 4)"
+  while IFS= read -r r; do bad "$r"; done <<<"$risky"
+  bad "start over: rm -rf ~/.aws, then only 'aws login --remote --profile race-agent-$SIDE' (SANDBOX.md)"
   problems=$((problems + 1))
 else
-  ok "no config, credentials or SSO cache in $HOME/.aws"
+  ok "~/.aws holds at most the race-agent-$SIDE login"
 fi
-if env | grep -q '^AWS_PROFILE=\|^AWS_SSO'; then
-  bad "AWS_PROFILE / AWS_SSO* is set: $(env | grep '^AWS_PROFILE=\|^AWS_SSO' | cut -d= -f1 | tr '\n' ' ')"
+if [ -n "${AWS_PROFILE:-}" ] && [ "$AWS_PROFILE" != "race-agent-$SIDE" ]; then
+  bad "AWS_PROFILE=$AWS_PROFILE (expected race-agent-$SIDE)"
+  problems=$((problems + 1))
+elif [ -z "${AWS_PROFILE:-}" ] && [ -z "${AWS_ACCESS_KEY_ID:-}" ]; then
+  bad "neither AWS_PROFILE nor AWS_ACCESS_KEY_ID is set: export AWS_PROFILE=race-agent-$SIDE"
+  problems=$((problems + 1))
+fi
+if env | grep -q '^AWS_SSO'; then
+  bad "AWS_SSO* is set: $(env | grep '^AWS_SSO' | cut -d= -f1 | tr '\n' ' ')"
   problems=$((problems + 1))
 fi
 
@@ -190,7 +198,7 @@ else
     if [[ "$ident" == *AWSReservedSSO* ]]; then
       bad "!!! THESE ARE YOUR BROAD SSO CREDENTIALS. The agent would run with everything you can do."
     fi
-    bad "!!! expected assumed-role/race-agent-$SIDE/. Do NOT start the agent; redo AGENT-CREDENTIALS.md."
+    bad "!!! expected assumed-role/race-agent-$SIDE/. Do NOT start the agent; redo the login (SANDBOX.md)."
     problems=$((problems + 1))
   fi
   if [ -n "${AWS_CREDENTIAL_EXPIRATION:-}" ]; then ok "credentials expire $AWS_CREDENTIAL_EXPIRATION"; fi

@@ -70,11 +70,21 @@ race_state_count() {
   echo "$n"
 }
 
-# Files in ~/.aws that could hold credentials or an SSO token. The CLI's own
-# cli/cache/session.db (created by any aws call) holds none and is ignored.
+# What in ~/.aws could give the agent more than its race role, one reason per line (empty = fine).
+# Expected after 'aws login --remote --profile race-agent-<side>': a config with that one
+# profile and the CLI's login cache. Not expected: other profiles, SSO, keys, role chaining.
 race_aws_dir_risky() {
+  local cfg="$HOME/.aws/config" p
   [ -d "$HOME/.aws" ] || return 0
-  find "$HOME/.aws" -type f ! -path "$HOME/.aws/cli/cache/session.db" -printf '%P\n' 2>/dev/null
+  [ -s "$HOME/.aws/credentials" ] && echo "~/.aws/credentials exists (long-lived or exported keys)"
+  [ -n "$(find "$HOME/.aws/sso" -type f 2>/dev/null | head -1)" ] && echo "~/.aws/sso/ holds an SSO token"
+  [ -f "$cfg" ] || return 0
+  grep -qE '^[[:space:]]*(sso_start_url|sso_session|aws_access_key_id|role_arn|source_profile|credential_process)[[:space:]]*=' "$cfg" &&
+    echo "~/.aws/config uses SSO, keys, role chaining or credential_process"
+  grep -oE '^\[(profile |sso-session )?[^]]+\]' "$cfg" | sed -E 's/^\[(profile )?//; s/\]$//' |
+    while IFS= read -r p; do
+      [ "$p" = "race-agent-${SIDE:-?}" ] || echo "~/.aws/config has profile '$p' (expected only race-agent-${SIDE:-?})"
+    done
 }
 
 # race_build <checks-dir> <verify-path>: fills $ARENA with the scaffold, src/, the rendered
