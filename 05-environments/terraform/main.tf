@@ -33,6 +33,17 @@ resource "local_file" "settings" {
   }
 }
 
+# A real cloud resource that is easy to change behind the tool's back: edit a tag in the S3 console.
+resource "aws_s3_bucket" "demo" {
+  bucket = "tf-env-showcase"
+  force_destroy = true
+}
+
+output "bucket" {
+  value = aws_s3_bucket.demo.bucket
+}
+
+
 output "instances" {
   value = random_pet.instance[*].id
 }
